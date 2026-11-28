@@ -38,8 +38,11 @@ resource "aws_iam_role" "this" {
   tags                 = var.tags
 }
 
-# Least privilege: write only to its own log group and access only the one
-# table (item CRUD, query, transactions). No Scan, no table management.
+# Least privilege: write only to its own log group, access only the one
+# table (item CRUD, query, transactions; no Scan, no table management) and
+# delete users only in the one user pool (account deletion, ADR 024). No
+# ListUsers/AdminGetUser: the user is addressed by the verified token `sub`,
+# so the role cannot enumerate or read the pool.
 data "aws_iam_policy_document" "this" {
   statement {
     sid       = "OwnLogs"
@@ -64,6 +67,12 @@ data "aws_iam_policy_document" "this" {
       var.dynamodb_table_arn,
       "${var.dynamodb_table_arn}/index/*",
     ]
+  }
+
+  statement {
+    sid       = "DeleteOwnPoolUsers"
+    actions   = ["cognito-idp:AdminDeleteUser"]
+    resources = [var.cognito_user_pool_arn]
   }
 }
 

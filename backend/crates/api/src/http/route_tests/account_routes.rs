@@ -212,6 +212,7 @@ async fn owner_with_members_must_transfer_before_deleting_the_account() {
     let export = s.h.ok(Method::GET, "/api/me/export", ANNA, None).await;
     assert_eq!(export["households"].as_array().unwrap().len(), 2);
     assert_eq!(export["lists"].as_array().unwrap().len(), 2);
+    assert!(!s.h.identity.is_deleted(ANNA), "the sign-in identity stays");
 }
 
 #[tokio::test]
@@ -235,6 +236,9 @@ async fn account_deletion_removes_the_callers_data_and_keeps_shared_content() {
 
     let (status, _) = s.h.call(Method::DELETE, "/api/me", ANNA, None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
+    // The sign-in identity is deleted too (ADR 024), and only the caller's.
+    assert!(s.h.identity.is_deleted(ANNA));
+    assert!(!s.h.identity.is_deleted(BEN));
 
     // Profile, personal list, sole-member household and memberships are gone.
     assert_eq!(
@@ -291,9 +295,56 @@ async fn account_deletion_removes_the_callers_data_and_keeps_shared_content() {
         StatusCode::OK
     );
 
-    // Repeating the deletion is safe.
+    // Repeating the deletion is safe, also with the identity already gone.
     let (status, _) = s.h.call(Method::DELETE, "/api/me", ANNA, None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn an_identity_provider_outage_is_retryable_after_the_data_was_deleted() {
+    let s = scenario().await;
+    s.h.identity.set_unavailable(true);
+    let (status, body) = s.h.call(Method::DELETE, "/api/me", BEN, None).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert!(!s.h.identity.is_deleted(BEN));
+    // The data steps completed before the identity step failed.
+    assert_eq!(
+        s.h.call(Method::GET, "/api/me", BEN, None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let export = s.h.ok(Method::GET, "/api/me/export", BEN, None).await;
+    assert!(export["households"].as_array().unwrap().is_empty());
+
+    s.h.identity.set_unavailable(false);
+    let (status, _) = s.h.call(Method::DELETE, "/api/me", BEN, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(s.h.identity.is_deleted(BEN));
+}
+
+#[tokio::test]
+async fn account_deletion_fails_closed_without_an_identity_provider() {
+    let repository = Arc::new(InMemoryRepository::new());
+    let state = ApiState::new(
+        repository,
+        Arc::new(Sequence::default()),
+        Arc::new(Sequence::default()),
+        Arc::new(TokenBucketRateLimiter::with_defaults()),
+        test_household_services(),
+    );
+    let protected = protected_routes::<InMemoryRepository>()
+        .route_layer(middleware::from_fn(inject_header_actor));
+    let response = build_router(state, protected)
+        .oneshot(
+            Request::builder()
+                .method(Method::DELETE)
+                .uri("/api/me")
+                .header(TEST_ACTOR_HEADER, ANNA)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
 }
 
 #[tokio::test]

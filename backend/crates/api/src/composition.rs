@@ -1,11 +1,12 @@
 //! Production wiring of the HTTP adapter (roadmap A4, ADR 021).
 //!
-//! [`compose`] turns a validated [`RuntimeConfig`] and a persistence adapter into the
-//! complete application: Cognito verification, random identifiers, invitation token
-//! generation and hashing, the per-principal token bucket, the configured invitation base
-//! URL and exact-origin CORS around the whole router. The Lambda binary (`src/main.rs`) only
-//! adds the DynamoDB client and the Lambda runtime; the wiring itself is generic over the
-//! repository so that it is tested here against the in-memory adapter.
+//! [`compose`] turns a validated [`RuntimeConfig`], a persistence adapter and an identity
+//! provider into the complete application: Cognito verification, random identifiers,
+//! invitation token generation and hashing, the per-principal token bucket, the configured
+//! invitation base URL, the identity provider for account deletion (ADR 024) and exact-origin
+//! CORS around the whole router. The Lambda binary (`src/main.rs`) only adds the DynamoDB and
+//! Cognito clients and the Lambda runtime; the wiring itself is generic over the repository
+//! so that it is tested here against the in-memory adapters.
 
 use std::fmt;
 use std::sync::Arc;
@@ -16,6 +17,7 @@ use einkaufio_adapters::invitation_tokens::{
     SecureInvitationTokenGenerator, Sha256InvitationTokenHasher, SystemClock,
 };
 use einkaufio_adapters::token_bucket::TokenBucketRateLimiter;
+use einkaufio_application::IdentityAccountDeleter;
 
 use crate::config::{ConfigError, RuntimeConfig};
 use crate::cors::with_cors;
@@ -49,10 +51,11 @@ impl From<ConfigError> for StartupError {
     }
 }
 
-/// Builds the application router around `repositories`.
+/// Builds the application router around `repositories` and `identity`.
 pub fn compose<R: Repositories>(
     config: &RuntimeConfig,
     repositories: Arc<R>,
+    identity: Arc<dyn IdentityAccountDeleter>,
 ) -> Result<Router, StartupError> {
     let ids = Arc::new(RandomIdGenerator::new());
     let rate_limiter = TokenBucketRateLimiter::try_new(
@@ -77,7 +80,8 @@ pub fn compose<R: Repositories>(
         Arc::new(rate_limiter),
         households,
     )
-    .map_err(|_| StartupError::Authentication)?;
+    .map_err(|_| StartupError::Authentication)?
+    .with_identity_provider(identity);
     Ok(with_cors(router(state), &config.cors_origins))
 }
 
@@ -88,6 +92,7 @@ mod tests {
     use axum::body::{Body, to_bytes};
     use axum::http::{Method, Request, StatusCode, header};
     use einkaufio_adapters::in_memory::InMemoryRepository;
+    use einkaufio_adapters::in_memory_identity::InMemoryIdentityProvider;
     use tower::ServiceExt;
 
     use super::*;
@@ -121,7 +126,12 @@ mod tests {
     }
 
     fn app() -> Router {
-        compose(&config(&[]), Arc::new(InMemoryRepository::new())).unwrap()
+        compose(
+            &config(&[]),
+            Arc::new(InMemoryRepository::new()),
+            Arc::new(InMemoryIdentityProvider::new()),
+        )
+        .unwrap()
     }
 
     async fn send(app: Router, request: Request<Body>) -> (StatusCode, header::HeaderMap, String) {
@@ -197,7 +207,14 @@ mod tests {
     #[test]
     fn configured_throttling_is_accepted() {
         let config = config(&[(RATE_LIMIT_CAPACITY_ENV, "5")]);
-        assert!(compose(&config, Arc::new(InMemoryRepository::new())).is_ok());
+        assert!(
+            compose(
+                &config,
+                Arc::new(InMemoryRepository::new()),
+                Arc::new(InMemoryIdentityProvider::new()),
+            )
+            .is_ok()
+        );
     }
 
     #[test]

@@ -23,11 +23,13 @@ test.describe('account and legal pages', () => {
     expect(backend.api.accountDeleted).toBe(false);
   });
 
-  test('deletes the account and signs out', async ({ page, backend }) => {
+  test('deletes the account and signs out locally', async ({ page, backend }) => {
     await signIn(page, '/konto');
     await page.getByRole('button', { name: 'Konto löschen' }).click();
     await page.getByRole('button', { name: 'Konto endgültig löschen' }).click();
-    await page.waitForURL((url) => url.pathname === '/' || url.origin !== 'http://127.0.0.1:4200');
+    // The API deletes the Cognito user (ADR 024); the app ends the session without a
+    // hosted-UI logout redirect and stays on its own origin.
+    await page.waitForURL((url) => url.origin === 'http://127.0.0.1:4200' && url.pathname === '/');
     expect(backend.api.accountDeleted).toBe(true);
     const session = await page.evaluate(() => JSON.stringify({ ...sessionStorage })).catch(() => '');
     expect(session).not.toContain(backend.idp.accessToken);

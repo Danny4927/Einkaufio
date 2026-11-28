@@ -86,16 +86,17 @@ paths:
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
     delete:
       tags: [Profile]
-      summary: Delete the caller's account data (GDPR erasure, ADR 018)
+      summary: Delete the caller's account data and Cognito user (GDPR erasure, ADR 018/024)
       description: |
         Deletes the profile, personal lists with items, memberships, invitations created by the
         caller and households the caller owns alone. If the caller owns a household with other
         active members, nothing is deleted and the response is 409
         `owner_must_transfer_ownership`. Items the caller added to household lists stay with the
-        household. Idempotent; repeat after 409 `version_conflict` or 503. The Cognito user is
-        deleted separately by the client.
+        household. Finally the caller's Cognito user is deleted (ADR 024). Idempotent; repeat
+        after 409 `version_conflict` or 503 (for example when the identity provider is
+        unavailable after the data was deleted).
       responses:
-        '204': { description: Account data deleted }
+        '204': { description: Account data and Cognito user deleted }
         '409': { $ref: '#/components/responses/RuleConflict' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '429': { $ref: '#/components/responses/TooManyRequests' }

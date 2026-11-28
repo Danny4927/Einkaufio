@@ -204,6 +204,20 @@ data "aws_iam_policy_document" "boundary" {
       "arn:${local.partition}:dynamodb:${local.region}:${local.account}:table/${var.resource_prefix}-${each.key}-*/index/*",
     ]
   }
+
+  # Account deletion removes the caller's user (ADR 024). Pool ARNs carry generated ids, so
+  # the boundary scopes by the Environment tag; the execution role names the exact pool.
+  statement {
+    sid       = "EnvironmentPoolUserDeletion"
+    actions   = ["cognito-idp:AdminDeleteUser"]
+    resources = ["arn:${local.partition}:cognito-idp:${local.region}:${local.account}:userpool/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/Environment"
+      values   = [each.key]
+    }
+  }
 }
 
 resource "aws_iam_policy" "boundary" {

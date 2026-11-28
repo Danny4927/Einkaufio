@@ -10,7 +10,12 @@
 //! - Memberships in other households end (the principal leaves).
 //! - Personal lists are deleted with their items.
 //! - Invitations the principal created are removed in every household.
-//! - The profile is removed last, so an interrupted deletion stays visible and can be retried.
+//! - The profile is removed after the application data, so an interrupted data deletion
+//!   stays visible and can be retried.
+//! - The sign-in identity (Cognito user) is deleted last, only after every data step
+//!   succeeded (ADR 024): while it exists the principal can repeat the request, and a
+//!   provider outage (`IdentityProviderUnavailable`) leaves only steps that are already done.
+//!   An identity that no longer exists counts as deleted.
 //!
 //! Every step is one atomic port operation guarded by the current expected version; steps
 //! are idempotent (`NotFound` for an already removed record counts as done), so a deletion
@@ -25,6 +30,7 @@ use crate::household_ports::{
     HouseholdAccessRequest, HouseholdRepository, HouseholdRepositoryError, HouseholdSummary,
     InvitationRepository,
 };
+use crate::identity::{IdentityAccountDeleter, IdentityProviderError};
 use crate::ports::{
     ListAccessRequest, ProfileRepository, RepositoryError, ShoppingItemRepository,
     ShoppingListRepository,
@@ -39,6 +45,9 @@ pub enum AccountDataError {
     /// A record changed concurrently; repeating the request completes the deletion.
     Conflict,
     PersistenceUnavailable,
+    /// Every data step succeeded but the identity provider could not delete the sign-in
+    /// identity; repeating the request completes the deletion.
+    IdentityProviderUnavailable,
     RepositoryInvariantViolation,
 }
 
@@ -115,11 +124,15 @@ impl<T> AccountRepositories for T where
 
 pub struct DeleteAccount<'a, R> {
     repository: &'a R,
+    identity: &'a dyn IdentityAccountDeleter,
 }
 
 impl<'a, R: AccountRepositories> DeleteAccount<'a, R> {
-    pub fn new(repository: &'a R) -> Self {
-        Self { repository }
+    pub fn new(repository: &'a R, identity: &'a dyn IdentityAccountDeleter) -> Self {
+        Self {
+            repository,
+            identity,
+        }
     }
 
     pub async fn execute(&self, principal_id: String) -> Result<AccountDeletion, AccountDataError> {
@@ -170,6 +183,11 @@ impl<'a, R: AccountRepositories> DeleteAccount<'a, R> {
             RepositoryError::NotFound,
         )
         .map_err(map_list_error)?;
+        ignore_not_found(
+            self.identity.delete_identity(&principal).await,
+            IdentityProviderError::NotFound,
+        )
+        .map_err(|_| AccountDataError::IdentityProviderUnavailable)?;
         Ok(deletion)
     }
 
@@ -232,20 +250,60 @@ impl<'a, R: AccountRepositories> DeleteAccount<'a, R> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
     use einkaufio_domain::UserProfile;
 
     use super::*;
+    use crate::identity::IdentityDeletion;
     use crate::test_support::BlockOn;
 
-    struct Unimplemented;
+    /// Repository and identity provider in one fake. Without `empty_account` every port
+    /// keeps its fail-closed default; with it the principal has no data and every data step
+    /// succeeds. Calls of the last two steps are recorded in order.
+    struct Fake {
+        empty_account: bool,
+        identity: Mutex<Result<(), IdentityProviderError>>,
+        calls: Mutex<Vec<&'static str>>,
+    }
 
-    impl ShoppingListRepository for Unimplemented {
-        async fn create_personal(&self, _: ShoppingList) -> Result<(), RepositoryError> {
-            Err(RepositoryError::Unavailable)
+    impl Fake {
+        fn new(empty_account: bool, identity: Result<(), IdentityProviderError>) -> Self {
+            Self {
+                empty_account,
+                identity: Mutex::new(identity),
+                calls: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn record(&self, call: &'static str) {
+            self.calls.lock().unwrap().push(call);
+        }
+
+        fn calls(&self) -> Vec<&'static str> {
+            self.calls.lock().unwrap().clone()
+        }
+
+        fn data_step<E>(&self, unavailable: E) -> Result<(), E> {
+            if self.empty_account {
+                Ok(())
+            } else {
+                Err(unavailable)
+            }
         }
     }
 
-    impl ShoppingItemRepository for Unimplemented {
+    impl ShoppingListRepository for Fake {
+        async fn create_personal(&self, _: ShoppingList) -> Result<(), RepositoryError> {
+            Err(RepositoryError::Unavailable)
+        }
+        async fn list_accessible(&self, _: &UserId) -> Result<Vec<ShoppingList>, RepositoryError> {
+            self.data_step(RepositoryError::Unavailable)
+                .map(|()| Vec::new())
+        }
+    }
+
+    impl ShoppingItemRepository for Fake {
         async fn add_item(
             &self,
             _: &ListAccessRequest,
@@ -282,7 +340,7 @@ mod tests {
         }
     }
 
-    impl ProfileRepository for Unimplemented {
+    impl ProfileRepository for Fake {
         async fn create_profile(&self, _: UserProfile) -> Result<(), RepositoryError> {
             Err(RepositoryError::Unavailable)
         }
@@ -297,28 +355,125 @@ mod tests {
         ) -> Result<UserProfile, RepositoryError> {
             Err(RepositoryError::Unavailable)
         }
+        async fn delete_profile(&self, _: &UserId) -> Result<(), RepositoryError> {
+            self.data_step(RepositoryError::Unavailable)?;
+            self.record("delete_profile");
+            // A repeated deletion finds no profile any more.
+            Err(RepositoryError::NotFound)
+        }
     }
 
-    impl HouseholdRepository for Unimplemented {}
-    impl InvitationRepository for Unimplemented {}
+    impl HouseholdRepository for Fake {
+        async fn list_households(
+            &self,
+            _: &UserId,
+        ) -> Result<Vec<HouseholdSummary>, HouseholdRepositoryError> {
+            self.data_step(HouseholdRepositoryError::Unavailable)
+                .map(|()| Vec::new())
+        }
+    }
+
+    impl InvitationRepository for Fake {
+        async fn delete_invitations_created_by(
+            &self,
+            _: &UserId,
+        ) -> Result<(), HouseholdRepositoryError> {
+            self.data_step(HouseholdRepositoryError::Unavailable)
+        }
+    }
+
+    impl IdentityAccountDeleter for Fake {
+        fn delete_identity<'a>(&'a self, _: &'a UserId) -> IdentityDeletion<'a> {
+            Box::pin(async move {
+                self.record("delete_identity");
+                *self.identity.lock().unwrap()
+            })
+        }
+    }
+
+    /// An identity provider without an implementation (fail-closed default).
+    struct NoIdentityProvider;
+
+    impl IdentityAccountDeleter for NoIdentityProvider {}
+
+    fn delete(
+        fake: &Fake,
+        identity: &dyn IdentityAccountDeleter,
+        principal: &str,
+    ) -> Result<AccountDeletion, AccountDataError> {
+        DeleteAccount::new(fake, identity)
+            .execute(principal.to_owned())
+            .block_on()
+    }
 
     #[test]
     fn deletion_fails_closed_on_default_ports() {
+        let fake = Fake::new(false, Ok(()));
         assert_eq!(
-            DeleteAccount::new(&Unimplemented)
-                .execute("user".to_owned())
-                .block_on(),
+            delete(&fake, &NoIdentityProvider, "user"),
             Err(AccountDataError::PersistenceUnavailable)
         );
     }
 
     #[test]
     fn deletion_rejects_an_invalid_principal_before_any_port_call() {
+        let fake = Fake::new(true, Ok(()));
         assert_eq!(
-            DeleteAccount::new(&Unimplemented)
-                .execute(" ".to_owned())
-                .block_on(),
+            delete(&fake, &fake, " "),
             Err(AccountDataError::InvalidPrincipal)
+        );
+        assert!(fake.calls().is_empty());
+    }
+
+    #[test]
+    fn the_identity_is_deleted_last_after_every_data_step() {
+        let fake = Fake::new(true, Ok(()));
+        assert_eq!(delete(&fake, &fake, "user"), Ok(AccountDeletion::default()));
+        assert_eq!(fake.calls(), ["delete_profile", "delete_identity"]);
+    }
+
+    #[test]
+    fn the_identity_is_kept_when_a_data_step_fails() {
+        let fake = Fake::new(false, Ok(()));
+        assert_eq!(
+            delete(&fake, &fake, "user"),
+            Err(AccountDataError::PersistenceUnavailable)
+        );
+        assert!(fake.calls().is_empty(), "{:?}", fake.calls());
+    }
+
+    #[test]
+    fn an_already_deleted_identity_counts_as_deleted() {
+        let fake = Fake::new(true, Err(IdentityProviderError::NotFound));
+        assert_eq!(delete(&fake, &fake, "user"), Ok(AccountDeletion::default()));
+    }
+
+    #[test]
+    fn an_identity_provider_outage_is_retryable_and_a_repeat_completes() {
+        let fake = Fake::new(true, Err(IdentityProviderError::Unavailable));
+        assert_eq!(
+            delete(&fake, &fake, "user"),
+            Err(AccountDataError::IdentityProviderUnavailable)
+        );
+        *fake.identity.lock().unwrap() = Ok(());
+        assert_eq!(delete(&fake, &fake, "user"), Ok(AccountDeletion::default()));
+        assert_eq!(
+            fake.calls(),
+            [
+                "delete_profile",
+                "delete_identity",
+                "delete_profile",
+                "delete_identity"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_missing_identity_adapter_fails_closed_after_the_data_steps() {
+        let fake = Fake::new(true, Ok(()));
+        assert_eq!(
+            delete(&fake, &NoIdentityProvider, "user"),
+            Err(AccountDataError::IdentityProviderUnavailable)
         );
     }
 

@@ -8,7 +8,19 @@ publish = false
 test-support = []
 # DynamoDB single-table adapter (ADR 019). Off by default so that pure workspace builds and
 # the in-memory contract suite do not compile the AWS SDK.
-dynamodb = ["dep:aws-sdk-dynamodb", "dep:aws-smithy-http-client", "dep:tokio"]
+dynamodb = [
+    "dep:aws-sdk-dynamodb",
+    "dep:aws-smithy-http-client",
+    "dep:aws-smithy-runtime-api",
+    "dep:tokio",
+]
+# Cognito identity adapter (ADR 024): deletes the sign-in identity on account deletion. Off by
+# default for the same reason as `dynamodb`; the Lambda binary enables it.
+cognito = [
+    "dep:aws-sdk-cognitoidentityprovider",
+    "dep:aws-smithy-http-client",
+    "dep:aws-smithy-runtime-api",
+]
 
 [dependencies]
 einkaufio-application = { path = "../application" }
@@ -17,14 +29,19 @@ einkaufio-domain = { path = "../domain" }
 ring = "0.17"
 # No default features: the default HTTPS client pulls aws-lc (C toolchain, extra licenses) and
 # the legacy feature pulls hyper 0.14/rustls 0.21. The adapter builds a rustls 0.23 + ring
-# client instead (`dynamodb::https_client`), reusing crates already in the graph.
+# client instead (`aws_https::https_client`), reusing crates already in the graph.
 aws-sdk-dynamodb = { version = "1.141.0", default-features = false, features = ["rt-tokio"], optional = true }
+aws-sdk-cognitoidentityprovider = { version = "1.153.0", default-features = false, features = ["rt-tokio"], optional = true }
 aws-smithy-http-client = { version = "1.5.3", default-features = false, features = ["rustls-ring", "rt-tokio"], optional = true }
+# Names the client type both SDKs accept (`aws_https::https_client`); already in the graph.
+aws-smithy-runtime-api = { version = "1.22.1", default-features = false, features = ["client"], optional = true }
 # Timer for bounded retry back-off in the DynamoDB adapter (already in the graph).
 tokio = { version = "1", features = ["time"], optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread"] }
+# Response bodies of the fake HTTP connector in the Cognito adapter tests; already in the graph.
+aws-smithy-types = "1.9.5"
 
 [[test]]
 name = "dynamodb_contracts"

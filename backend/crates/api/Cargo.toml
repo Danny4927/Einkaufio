@@ -6,10 +6,11 @@ publish = false
 
 [features]
 # Lambda entry point (roadmap A4, ADR 021): the `einkaufio-api` binary with the DynamoDB
-# adapter and the Lambda runtime. Off by default so that workspace builds and tests do not
+# adapter, the Cognito identity adapter (ADR 024) and the Lambda runtime. Off by default so that workspace builds and tests do not
 # compile the AWS SDK or the runtime (ADR 019); `make lint` and `make lambda-build` enable it.
 lambda = [
     "dep:lambda_http",
+    "einkaufio-adapters/cognito",
     "einkaufio-adapters/dynamodb",
     "tokio/macros",
     "tokio/rt-multi-thread",

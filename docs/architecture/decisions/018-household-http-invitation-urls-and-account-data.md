@@ -56,7 +56,7 @@ All routes are below `/api`, require a verified Cognito principal and are thrott
 
 Each step is one atomic port operation with the current expected version. Steps are idempotent (`NotFound` for an already removed record counts as done). A concurrent change (for example someone joining a household that is being deleted) yields `409 version_conflict`; repeating the request completes the deletion. An outage yields `503`, and the profile still exists, so the incomplete deletion stays visible.
 
-Items the caller added to household lists stay with the household: they are shared content of the remaining members. Their `createdBy` keeps the caller's opaque Cognito subject, which no longer resolves to a profile. Deleting the Cognito user itself is a client step after `DELETE /api/me` (Cognito `DeleteUser` with the access token) until an identity-provider port exists; it is not part of this ADR.
+Items the caller added to household lists stay with the household: they are shared content of the remaining members. Their `createdBy` keeps the caller's opaque Cognito subject, which no longer resolves to a profile. Deleting the Cognito user itself was left to the client here; ADR 024 replaces that: the API deletes the user (`AdminDeleteUser`) as the last step of the same request.
 
 ### Data export (`GET /api/me/export`)
 
@@ -77,6 +77,7 @@ The use cases `DeleteAccount` and `ExportAccountData` orchestrate existing acces
 - The authorization matrix test (`route_tests/authorization_matrix.rs`) covers every documented operation × {unauthenticated, outsider, member, owner} and fails when the OpenAPI contract and the matrix diverge.
 - The composition root (A4) must provide `HouseholdServices` with the production token generator, hasher, clock and `PUBLIC_APP_BASE_URL`; Terraform must set the variable to the CloudFront domain.
 - The web route `/invite` (fragment handling, sign-in redirect, accept call) and the Android `assetlinks.json` remain open (roadmap C4/C6, Android milestone).
+- The Cognito user outlived the account deletion. Superseded by ADR 024: `DeleteAccount` now ends with an identity-provider step (Cognito `AdminDeleteUser`), so `DELETE /api/me` also removes the sign-in identity; a provider outage answers `503` and the request is repeatable.
 
 ## Alternatives
 

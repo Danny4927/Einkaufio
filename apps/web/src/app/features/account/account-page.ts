@@ -65,7 +65,8 @@ export class AccountPage {
     this.deleteState.set('deleting');
     try {
       await this.api.deleteAccount();
-      await this.auth.signOut();
+      // The Cognito user is gone with the account (ADR 024); only the local session remains.
+      await this.auth.signOutLocally();
     } catch (error) {
       const apiError = toApiError(error);
       this.deleteState.set(apiError.code === 'owner_must_transfer_ownership' ? 'must-transfer' : 'failed');

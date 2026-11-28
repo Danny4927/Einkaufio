@@ -19,8 +19,7 @@
 
   <section class="panel danger-zone" aria-labelledby="delete-account-title">
     <h2 id="delete-account-title">Konto löschen</h2>
-    <p>Löscht dein Profil, deine persönlichen Listen, deine Mitgliedschaften, deine Einladungen und Haushalte, in denen du allein bist. Artikel, die du in Haushaltslisten angelegt hast, bleiben dem Haushalt erhalten.</p>
-    <p class="note" role="note"><strong>Hinweis:</strong> Dein Anmeldekonto beim Identitätsdienst (Amazon Cognito) mit E-Mail-Adresse und Benutzerkennung wird dabei noch nicht automatisch gelöscht. Die Löschung kannst du beim Betreiber beantragen, siehe <a routerLink="/datenschutz">Datenschutzerklärung</a>.</p>
+    <p>Löscht dein Profil, deine persönlichen Listen, deine Mitgliedschaften, deine Einladungen und Haushalte, in denen du allein bist, und zuletzt dein Anmeldekonto beim Identitätsdienst (Amazon Cognito) mit E-Mail-Adresse und Benutzerkennung. Artikel, die du in Haushaltslisten angelegt hast, bleiben dem Haushalt erhalten.</p>
     @switch (deleteState()) {
       @case ('idle') {
         <div><button class="danger" type="button" [disabled]="!online()" (click)="askDelete()">Konto löschen</button></div>
