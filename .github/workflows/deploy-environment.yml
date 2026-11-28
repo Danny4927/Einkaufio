@@ -1,0 +1,197 @@
+name: Deploy environment
+
+# Reusable deployment of one release to one environment (roadmap A3/A8/D3, ADR 022):
+# verified artifacts -> fresh Terraform plan (optionally compared with a reviewed plan) ->
+# apply -> web assets and runtime config -> CloudFront invalidation -> smoke test.
+# The job is bound to the GitHub environment, so its protection rules (required reviewers
+# for prod) gate it and only that environment's deploy role can be assumed.
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: dev or prod
+        type: string
+        required: true
+      commit_sha:
+        description: Commit the release was built from; Terraform runs from the same commit.
+        type: string
+        required: true
+      release_run_id:
+        description: Workflow run that uploaded the release-<sha> artifact.
+        type: string
+        required: true
+      reviewed_changes_artifact:
+        description: Artifact (this run) with the reviewed changes.json; the fresh plan must match it.
+        type: string
+        required: false
+        default: ""
+      smoke_require_auth:
+        description: "'1' runs the authenticated smoke test with the environment's test user."
+        type: string
+        required: false
+        default: "1"
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: deploy / ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ steps.outputs.outputs.web_origin }}
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    env:
+      ROOT: infra/terraform/environments/${{ inputs.environment }}
+      AWS_REGION: ${{ vars.AWS_REGION || 'eu-central-1' }}
+      TF_IN_AUTOMATION: "1"
+      TF_INPUT: "0"
+    steps:
+      - name: Validate inputs
+        run: |
+          [[ "${{ inputs.environment }}" =~ ^(dev|prod)$ ]] || { echo "::error::unknown environment"; exit 1; }
+          [[ "${{ inputs.commit_sha }}" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::commit_sha must be a full SHA"; exit 1; }
+          [[ "${{ inputs.release_run_id }}" =~ ^[0-9]+$ ]] || { echo "::error::release_run_id must be numeric"; exit 1; }
+          test -n "${{ vars.AWS_DEPLOY_ROLE_ARN }}" || { echo "::error::environment variable AWS_DEPLOY_ROLE_ARN is not set"; exit 1; }
+          test -n "${{ vars.TF_STATE_BUCKET }}" || { echo "::error::variable TF_STATE_BUCKET is not set"; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit_sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ inputs.commit_sha }}
+          path: ${{ runner.temp }}/release
+          run-id: ${{ inputs.release_run_id }}
+          github-token: ${{ github.token }}
+      - name: Verify release checksums and commit
+        working-directory: ${{ runner.temp }}/release
+        run: |
+          sha256sum --check --strict SHA256SUMS
+          test "$(jq -r .commit release.json)" = "${{ inputs.commit_sha }}" || { echo "::error::release.json commit mismatch"; exit 1; }
+          mkdir -p web && tar -xzf web.tar.gz -C web
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: deploy-${{ inputs.environment }}-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Terraform init and fresh plan
+        env:
+          ALERT_EMAILS_JSON: ${{ secrets.ALERT_EMAILS_JSON }}
+          BOUNDARY_ARN: ${{ vars.PERMISSIONS_BOUNDARY_ARN }}
+        run: |
+          test -n "$ALERT_EMAILS_JSON" || { echo "::error::secret ALERT_EMAILS_JSON is not set"; exit 1; }
+          test -n "$BOUNDARY_ARN" || { echo "::error::environment variable PERMISSIONS_BOUNDARY_ARN is not set"; exit 1; }
+          export TF_VAR_alert_emails="$ALERT_EMAILS_JSON"
+          export TF_VAR_permissions_boundary_arn="$BOUNDARY_ARN"
+          export TF_VAR_lambda_package_path="$RUNNER_TEMP/release/bootstrap.zip"
+          export TF_VAR_deployment_commit="${{ inputs.commit_sha }}"
+          terraform -chdir="$ROOT" init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+          terraform -chdir="$ROOT" plan -input=false -no-color -out=deploy.tfplan > /dev/null
+          terraform -chdir="$ROOT" show -json deploy.tfplan > "$RUNNER_TEMP/plan.json"
+          mkdir -p "$RUNNER_TEMP/fresh"
+          python3 scripts/plan_summary.py summarize "$RUNNER_TEMP/plan.json" \
+            "$RUNNER_TEMP/fresh/summary.md" "$RUNNER_TEMP/fresh/changes.json" \
+            "Applied plan: ${{ inputs.environment }} @ ${{ inputs.commit_sha }}"
+          rm -f "$RUNNER_TEMP/plan.json"
+          cat "$RUNNER_TEMP/fresh/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/download-artifact@v4
+        if: inputs.reviewed_changes_artifact != ''
+        with:
+          name: ${{ inputs.reviewed_changes_artifact }}
+          path: ${{ runner.temp }}/reviewed
+      - name: Fresh plan must equal the reviewed plan
+        if: inputs.reviewed_changes_artifact != ''
+        run: python3 scripts/plan_summary.py compare "$RUNNER_TEMP/reviewed/changes.json" "$RUNNER_TEMP/fresh/changes.json"
+      - name: Terraform apply
+        run: terraform -chdir="$ROOT" apply -input=false -no-color deploy.tfplan > /dev/null
+      - name: Read deployment outputs
+        id: outputs
+        run: |
+          {
+            echo "api_base_url=$(terraform -chdir="$ROOT" output -raw api_base_url)"
+            echo "web_origin=$(terraform -chdir="$ROOT" output -raw web_origin)"
+            echo "web_bucket=$(terraform -chdir="$ROOT" output -raw web_bucket_name)"
+            echo "distribution_id=$(terraform -chdir="$ROOT" output -raw web_distribution_id)"
+            echo "user_pool_id=$(terraform -chdir="$ROOT" output -raw cognito_user_pool_id)"
+            echo "client_id=$(terraform -chdir="$ROOT" output -raw cognito_public_client_id)"
+          } >> "$GITHUB_OUTPUT"
+          terraform -chdir="$ROOT" output -raw web_runtime_config > "$RUNNER_TEMP/config.json"
+          jq -e '.issuer and .clientId and .apiBaseUrl' "$RUNNER_TEMP/config.json" > /dev/null
+      - name: Upload web assets and runtime config
+        env:
+          BUCKET: ${{ steps.outputs.outputs.web_bucket }}
+        working-directory: ${{ runner.temp }}/release/web
+        run: |
+          # Content-hashed bundles are immutable; everything else must revalidate (ADR 007).
+          aws s3 sync . "s3://$BUCKET/" --only-show-errors \
+            --exclude "*" --include "main-*.js" --include "chunk-*.js" --include "polyfills-*.js" \
+            --include "styles-*.css" --include "media/*" \
+            --cache-control "public,max-age=31536000,immutable"
+          aws s3 sync . "s3://$BUCKET/" --only-show-errors \
+            --exclude "config.json" --cache-control "no-cache"
+          aws s3 cp "$RUNNER_TEMP/config.json" "s3://$BUCKET/config.json" --only-show-errors \
+            --cache-control "no-cache" --content-type "application/json"
+      - name: Invalidate CloudFront
+        env:
+          DISTRIBUTION_ID: ${{ steps.outputs.outputs.distribution_id }}
+        run: |
+          invalidation_id="$(aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" \
+            --paths "/*" --query Invalidation.Id --output text)"
+          aws cloudfront wait invalidation-completed --distribution-id "$DISTRIBUTION_ID" --id "$invalidation_id"
+      - name: Smoke test
+        env:
+          SMOKE_API_BASE_URL: ${{ steps.outputs.outputs.api_base_url }}
+          SMOKE_WEB_ORIGIN: ${{ steps.outputs.outputs.web_origin }}
+          SMOKE_WEB_URL: ${{ steps.outputs.outputs.web_origin }}
+          SMOKE_REQUIRE_AUTH: ${{ inputs.smoke_require_auth }}
+          SMOKE_LIST_PREFIX: smoke-${{ github.run_id }}
+          SMOKE_USERNAME: ${{ secrets.SMOKE_TEST_USERNAME }}
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_TEST_PASSWORD }}
+          USER_POOL_ID: ${{ steps.outputs.outputs.user_pool_id }}
+          CLIENT_ID: ${{ steps.outputs.outputs.client_id }}
+        run: |
+          if [ "$SMOKE_REQUIRE_AUTH" = "1" ]; then
+            if [ -z "$SMOKE_USERNAME" ] || [ -z "$SMOKE_PASSWORD" ]; then
+              echo "::error::SMOKE_TEST_USERNAME/SMOKE_TEST_PASSWORD are not set for this environment"
+              exit 1
+            fi
+            umask 077
+            request="$(mktemp)"
+            trap 'rm -f "$request"' EXIT
+            jq -n --arg pool "$USER_POOL_ID" --arg client "$CLIENT_ID" \
+              --arg user "$SMOKE_USERNAME" --arg password "$SMOKE_PASSWORD" \
+              '{UserPoolId: $pool, ClientId: $client, AuthFlow: "ADMIN_USER_PASSWORD_AUTH",
+                AuthParameters: {USERNAME: $user, PASSWORD: $password}}' > "$request"
+            SMOKE_ACCESS_TOKEN="$(aws cognito-idp admin-initiate-auth --cli-input-json "file://$request" \
+              --query AuthenticationResult.AccessToken --output text)"
+            rm -f "$request"
+            echo "::add-mask::$SMOKE_ACCESS_TOKEN"
+            export SMOKE_ACCESS_TOKEN
+          fi
+          python3 scripts/smoke_test.py
+      - name: Record deployment
+        if: always()
+        run: |
+          {
+            echo "## Deployment ${{ inputs.environment }}: ${{ job.status }}"
+            echo ""
+            echo "- Commit: \`${{ inputs.commit_sha }}\`"
+            echo "- Release run: ${{ inputs.release_run_id }}"
+            echo "- Web: ${{ steps.outputs.outputs.web_origin }}"
+            echo "- API: ${{ steps.outputs.outputs.api_base_url }}"
+            if [ -f "$RUNNER_TEMP/release/SHA256SUMS" ]; then
+              echo ""
+              echo '```'
+              cat "$RUNNER_TEMP/release/SHA256SUMS"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

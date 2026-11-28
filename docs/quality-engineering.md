@@ -153,11 +153,13 @@ For Terraform changes, preserve:
 - terraform fmt -check output.
 - terraform init -backend=false and terraform validate output for static validation.
 - Static security scan report (for example Checkov or Trivy config) with findings reviewed.
-- PR plan summary and full plan artifact handled as sensitive data.
+- PR plan summary (resource addresses and actions, artifact `terraform-plan-summary-<env>`); full plans are not published because they can contain personal data (ADR 022).
 - Explicit review of creates, updates, deletes, IAM changes, public exposure, data retention and cost impact.
 - Apply run reference for changes actually deployed.
 - Post-apply smoke tests and resource/configuration checks.
 - Rollback/recovery steps, especially for stateful resources and data stores.
+
+CI gates added with A3 (ADR 022): `make ci-terraform` includes the Checkov scan; `make secret-scan` (gitleaks, full history); `make openapi-breaking` (oasdiff against `origin/main`, part of `make ci-contracts`) fails on ERR-level breaking changes unless `info.version`'s major version is raised; `make scripts-test` unit-tests the smoke-test, packaging and plan-summary scripts.
 
 Terraform plans are evidence of intended changes, not evidence that deployment succeeded. An apply is not evidence that the application works; smoke tests are still required.
 

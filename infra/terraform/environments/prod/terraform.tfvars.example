@@ -1,0 +1,3 @@
+lambda_package_path = "../../../../backend/target/lambda/einkaufio-api/bootstrap.zip"
+alert_emails        = ["ops@example.com"]
+# permissions_boundary_arn = "arn:aws:iam::<account-id>:policy/einkaufio-prod-workload-boundary"

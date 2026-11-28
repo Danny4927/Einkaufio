@@ -22,5 +22,7 @@
 | [018](018-household-http-invitation-urls-and-account-data.md) | Household HTTP routes, invitation URLs, account deletion and data export | Accepted |
 | [019](019-dynamodb-adapter-design.md) | DynamoDB adapter: item index in list metadata, optimistic transactions, counters, bounded sweeps | Accepted |
 | [020](020-web-client-auth-runtime-config-and-sync.md) | Web client: Cognito code + PKCE, runtime config, visible-list polling with optimistic UI | Accepted |
+| [021](021-lambda-entry-point-and-composition-root.md) | Lambda entry point, fail-closed startup configuration, API-owned exact-origin CORS | Accepted |
+| [022](022-ci-cd-oidc-roles-and-release-promotion.md) | CI/CD: GitHub OIDC plan/deploy roles, reviewed prod plans, release promotion, CI gates | Accepted |
 
 ADRs record decisions and their trade-offs. Change accepted decisions through a superseding ADR rather than silently changing the architecture.

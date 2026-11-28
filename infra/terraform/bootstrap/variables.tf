@@ -24,3 +24,8 @@ variable "noncurrent_version_retention_days" {
     error_message = "Keep noncurrent state versions for at least 30 days."
   }
 }
+
+variable "github_repository" {
+  description = "GitHub repository (owner/name) whose workflows may assume the CI roles."
+  type        = string
+}

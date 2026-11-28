@@ -17,6 +17,13 @@ const REFRESH_COOLDOWN_SECS: u64 = 30;
 /// Lifetime of a successfully fetched JWKS.
 const JWKS_TTL_SECS: u64 = 300;
 
+/// Region of the user pool; set by the Lambda runtime (reserved variable).
+pub const AWS_REGION_ENV: &str = "AWS_REGION";
+/// Cognito user pool id, e.g. `eu-central-1_AbCdEf`; its region prefix must equal the region.
+pub const COGNITO_USER_POOL_ID_ENV: &str = "COGNITO_USER_POOL_ID";
+/// Public app client id; access tokens must carry it as `client_id`.
+pub const COGNITO_APP_CLIENT_ID_ENV: &str = "COGNITO_APP_CLIENT_ID";
+
 #[derive(Clone, Debug)]
 pub struct CognitoConfig {
     pub issuer: String,
@@ -26,9 +33,15 @@ pub struct CognitoConfig {
 impl CognitoConfig {
     /// Derive the issuer only from trusted deployment configuration.
     pub fn from_env() -> Result<Self, AuthError> {
-        let region = std::env::var("AWS_REGION").map_err(|_| AuthError::Unavailable)?;
-        let pool = std::env::var("COGNITO_USER_POOL_ID").map_err(|_| AuthError::Unavailable)?;
-        let client = std::env::var("COGNITO_APP_CLIENT_ID").map_err(|_| AuthError::Unavailable)?;
+        Self::from_lookup(|name| std::env::var(name).ok())
+    }
+
+    /// Like [`Self::from_env`], reading the variables through `lookup` (testable without
+    /// mutating the process environment).
+    pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, AuthError> {
+        let region = lookup(AWS_REGION_ENV).ok_or(AuthError::Unavailable)?;
+        let pool = lookup(COGNITO_USER_POOL_ID_ENV).ok_or(AuthError::Unavailable)?;
+        let client = lookup(COGNITO_APP_CLIENT_ID_ENV).ok_or(AuthError::Unavailable)?;
         let region = region.trim().to_owned();
         let pool = pool.trim().to_owned();
         let client = client.trim().to_owned();

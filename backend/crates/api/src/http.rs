@@ -121,6 +121,27 @@ impl<R: Repositories> ApiState<R> {
         households: HouseholdServices,
     ) -> Result<Self, AuthError> {
         let config = crate::auth::CognitoConfig::from_env()?;
+        Self::from_cognito_config(
+            config,
+            repositories,
+            list_ids,
+            item_ids,
+            rate_limiter,
+            households,
+        )
+    }
+
+    /// Like [`Self::from_cognito_env`] with an already validated Cognito configuration; the
+    /// Lambda composition root reads it together with the rest of its configuration
+    /// (`crate::config::RuntimeConfig`), so every configuration error aborts startup.
+    pub fn from_cognito_config(
+        config: crate::auth::CognitoConfig,
+        repositories: Arc<R>,
+        list_ids: Arc<dyn ListIdGenerator>,
+        item_ids: Arc<dyn ItemIdGenerator>,
+        rate_limiter: Arc<dyn RateLimiter>,
+        households: HouseholdServices,
+    ) -> Result<Self, AuthError> {
         let verifier = CognitoTokenVerifier::new(config)?;
         Ok(
             Self::new(repositories, list_ids, item_ids, rate_limiter, households)

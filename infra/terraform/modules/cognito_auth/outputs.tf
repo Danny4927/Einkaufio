@@ -22,3 +22,8 @@ output "hosted_domain" {
   description = "Cognito hosted domain prefix."
   value       = aws_cognito_user_pool_domain.this.domain
 }
+
+output "hosted_ui_base_url" {
+  description = "Base URL of the Cognito hosted UI (its /logout endpoint ends the hosted session)."
+  value       = "https://${aws_cognito_user_pool_domain.this.domain}.auth.${data.aws_region.current.region}.amazoncognito.com"
+}

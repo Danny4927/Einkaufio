@@ -51,7 +51,13 @@ resource "aws_cognito_user_pool_client" "public" {
   callback_urls                        = var.callback_urls
   logout_urls                          = var.logout_urls
 
-  explicit_auth_flows = ["ALLOW_REFRESH_TOKEN_AUTH", "ALLOW_USER_SRP_AUTH"]
+  # ADMIN_USER_PASSWORD_AUTH needs IAM credentials (cognito-idp:AdminInitiateAuth), so it
+  # adds no public password endpoint; it exists only for the deploy workflow's smoke-test
+  # user and is off unless enable_admin_password_auth is set (ADR 022).
+  explicit_auth_flows = concat(
+    ["ALLOW_REFRESH_TOKEN_AUTH", "ALLOW_USER_SRP_AUTH"],
+    var.enable_admin_password_auth ? ["ALLOW_ADMIN_USER_PASSWORD_AUTH"] : [],
+  )
 
   prevent_user_existence_errors = "ENABLED"
   enable_token_revocation       = true
@@ -66,3 +72,5 @@ resource "aws_cognito_user_pool_client" "public" {
     refresh_token = "days"
   }
 }
+
+data "aws_region" "current" {}

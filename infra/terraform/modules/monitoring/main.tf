@@ -5,7 +5,9 @@ resource "aws_sns_topic" "alerts" {
 }
 
 resource "aws_sns_topic_subscription" "email" {
-  for_each  = toset(var.alert_emails)
+  # Keyed by position, not by address: resource addresses appear in published plan
+  # summaries and must not contain personal data (ADR 022).
+  for_each  = { for index, email in var.alert_emails : tostring(index) => email }
   topic_arn = aws_sns_topic.alerts.arn
   protocol  = "email"
   endpoint  = each.value

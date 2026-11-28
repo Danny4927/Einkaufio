@@ -13,10 +13,64 @@ variable "dynamodb_table_arn" {
   type        = string
 }
 
+variable "table_name" {
+  description = "Name of the application table (TABLE_NAME)."
+  type        = string
+}
+
+variable "cognito_user_pool_id" {
+  description = "Cognito user pool ID (COGNITO_USER_POOL_ID); its region prefix must equal the function's region."
+  type        = string
+}
+
+variable "cognito_app_client_id" {
+  description = "Public Cognito app client ID whose access tokens the API accepts (COGNITO_APP_CLIENT_ID)."
+  type        = string
+}
+
+variable "public_app_base_url" {
+  description = "HTTPS base URL of the web client; invitation links are built from it (PUBLIC_APP_BASE_URL)."
+  type        = string
+
+  validation {
+    condition     = can(regex("^https://[a-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$", var.public_app_base_url))
+    error_message = "public_app_base_url must be an https URL without query, fragment or credentials."
+  }
+}
+
+variable "rate_limit_capacity" {
+  description = "Per-principal token-bucket burst (RATE_LIMIT_CAPACITY, ADR 016); null keeps the API default."
+  type        = number
+  default     = null
+}
+
+variable "rate_limit_refill_per_second" {
+  description = "Per-principal token-bucket refill per second (RATE_LIMIT_REFILL_PER_SECOND, ADR 016); null keeps the API default."
+  type        = number
+  default     = null
+}
+
 variable "environment" {
-  description = "Non-secret environment variables for the function."
+  description = "Additional non-secret environment variables; the variables derived from the typed inputs above take precedence."
   type        = map(string)
   default     = {}
+}
+
+variable "permissions_boundary_arn" {
+  description = "Permissions boundary for the execution role (required when the CI deploy role applies, ADR 022); null for none."
+  type        = string
+  default     = null
+}
+
+variable "deployment_commit" {
+  description = "Git commit SHA of the deployed artifact, recorded in the function description and CommitSha tag."
+  type        = string
+  default     = "unknown"
+
+  validation {
+    condition     = can(regex("^([0-9a-f]{40}|unknown)$", var.deployment_commit))
+    error_message = "deployment_commit must be a full 40-character commit SHA or 'unknown'."
+  }
 }
 
 variable "memory_size" {
@@ -54,12 +108,15 @@ variable "log_retention_days" {
 }
 
 variable "cors_allowed_origins" {
-  description = "Exact origins allowed to call the Function URL (no wildcard)."
+  description = "Exact browser origins the API grants CORS (CORS_ALLOWED_ORIGINS); no wildcard."
   type        = list(string)
 
   validation {
-    condition     = length(var.cors_allowed_origins) > 0 && !contains(var.cors_allowed_origins, "*")
-    error_message = "Provide explicit CORS origins; '*' is not allowed."
+    condition = length(var.cors_allowed_origins) > 0 && length(var.cors_allowed_origins) <= 10 && alltrue([
+      for origin in var.cors_allowed_origins :
+      can(regex("^(https://[a-z0-9.-]+|http://(localhost|127\\.0\\.0\\.1))(:[0-9]{1,5})?$", origin))
+    ])
+    error_message = "Provide 1-10 exact origins (https://host[:port], http only for localhost/127.0.0.1), lowercase, without path or trailing slash."
   }
 }
 

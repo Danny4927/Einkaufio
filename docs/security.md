@@ -54,12 +54,23 @@
 ## API and infrastructure
 
 - TLS for all endpoints.
-- Restrict browser CORS to exact configured origins; CORS is not authorization for mobile or non-browser clients.
+- Restrict browser CORS to exact configured origins; CORS is not authorization for mobile or non-browser clients. The API answers CORS itself from `CORS_ALLOWED_ORIGINS` (lowercase `https://host[:port]`, HTTP only for loopback, no wildcard, no credentials); the Function URL has no CORS configuration (ADR 021).
+- The Lambda reads and validates its whole configuration at startup and exits before serving any request if a value is missing or invalid; errors name the variable, never its value (ADR 021).
 - Validate payload size, string length, numeric bounds and enum values.
 - Lambda IAM must grant only required DynamoDB operations on the application table and required log permissions.
 - The DynamoDB adapter needs the IAM actions `GetItem`, `PutItem`, `UpdateItem`, `DeleteItem`, `ConditionCheckItem`, `Query`, `BatchGetItem` and `BatchWriteItem` on the application table (IAM authorizes `TransactGetItems`/`TransactWriteItems` through the per-item actions). It never needs `Scan`, `CreateTable` or index access (ADR 019).
 - Avoid VPC/NAT unless a documented requirement appears.
 - Function URL AuthType NONE is acceptable only because application routes validate Cognito JWTs.
+
+## CI/CD and deployment
+
+- GitHub Actions authenticate to AWS only through OIDC; no AWS access keys are stored in GitHub (ADR 022).
+- Pull-request plans use a read-only role (metadata and state reads, no application data, no writes). Fork pull requests never get a plan.
+- Each environment has its own deploy role, assumable only by jobs bound to the GitHub environment of the same name; prod requires reviewer approval and applies only a fresh plan equal to the reviewed one.
+- Roles created by the deploy role must carry the environment's permissions boundary; removing a boundary is denied.
+- Published plan summaries contain resource addresses and actions only, never attribute values; alert subscriptions are keyed by index so addresses carry no e-mail.
+- The smoke-test user signs in with IAM-authorized `ADMIN_USER_PASSWORD_AUTH`, enabled in dev only; its password lives only in the dev environment secrets; the access token is masked and never printed.
+- gitleaks scans the full git history on every PR; a finding means rotate first, then clean history (docs/runbooks/incident-response.md).
 - Function URL does not include API Gateway usage plans; add request-level limits and abuse controls.
 - Set CloudWatch retention; redact personal data and secrets.
 - AWS Budgets/alerts notify but do not enforce a hard spend cap.

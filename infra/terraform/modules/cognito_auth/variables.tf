@@ -34,3 +34,9 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "enable_admin_password_auth" {
+  description = "Allow ADMIN_USER_PASSWORD_AUTH (IAM-authorized) for the deploy smoke-test user."
+  type        = bool
+  default     = false
+}

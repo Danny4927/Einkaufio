@@ -1,0 +1,8 @@
+# gitleaks configuration (make secret-scan, CI job security / gitleaks-secret-scan).
+# Extends the upstream default rules. Do not add allowlists for real credentials: rotate the
+# secret and rewrite history instead (docs/runbooks/incident-response.md). Test fixtures
+# that trigger a rule must use obviously fake values and be allowlisted here by exact path.
+title = "Einkaufio gitleaks configuration"
+
+[extend]
+useDefault = true

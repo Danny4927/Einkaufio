@@ -15,7 +15,10 @@ This guide describes how to prepare a workstation, run the repository checks and
 | Node.js and npm | Node 24.15.0 (see `apps/web/.nvmrc`); npm pinned to 10.9.2 in CI | `make web-*`, `make openapi-lint` |
 | jq, ShellCheck | Optional locally; installed in CI | `make agent-config-check` |
 | DynamoDB Local | Docker image `amazon/dynamodb-local:3.3.2` (as in CI) or the AWS-provided JAR with Java 17+ | `make test-dynamodb` |
-| Checkov | Optional; used by `make terraform-scan` | `make terraform-scan` |
+| Checkov | 3.2.469 (`uv tool install checkov==3.2.469`); part of `make ci-terraform` | `make terraform-scan` |
+| cargo-zigbuild + zig | `cargo install cargo-zigbuild --version 0.20.1 --locked`, `python -m pip install ziglang==0.14.1`, `rustup target add aarch64-unknown-linux-gnu` | `make lambda-build` |
+| oasdiff | v1.37.0 (`go install github.com/oasdiff/oasdiff@v1.37.0`, Go 1.26) | `make openapi-breaking`, `make ci-contracts` |
+| gitleaks | v8.30.1 (`go install github.com/zricethezav/gitleaks/v8@v8.30.1`) | `make secret-scan` |
 
 `make web-e2e-setup` installs the Playwright Chromium browser without installing OS packages or requiring root. Playwright's system dependencies on Linux are not installed by that target; CI uses `npx playwright install --with-deps chromium`.
 
@@ -35,7 +38,9 @@ Run all commands from the repository root.
 | `make test-dynamodb` | Runs the DynamoDB adapter unit tests, the shared contract suite and race tests against `DYNAMODB_ENDPOINT`; fails when the variable is unset |
 | `make architecture` | Runs architecture boundary unit tests and `scripts/check_architecture.py` |
 | `make deny` | Runs `cargo deny check` against `backend/Cargo.toml` using `backend/deny.toml` |
-| `make ci-backend` | Format, lint, workspace tests and architecture checks |
+| `make ci-backend` | Format, lint, workspace tests, architecture checks and script tests |
+| `make lambda-build` | Cross-compiles the Lambda binary for aarch64 and writes `backend/target/lambda/einkaufio-api/bootstrap.zip` plus `.sha256` (ADR 021) |
+| `make scripts-test` | Unit tests of `scripts/smoke_test.py`, `package_lambda.py`, `plan_summary.py`, `openapi_version.py` |
 
 ### Repository checks
 
@@ -45,10 +50,12 @@ Run all commands from the repository root.
 | `make verify` | Full local verification: backend, web, Terraform, contracts and agent configuration |
 | `make terraform-fmt` | Checks Terraform formatting |
 | `make terraform-validate` | Initializes each Terraform root without a backend and validates it |
-| `make terraform-scan` | Runs Checkov over `infra/terraform` |
+| `make terraform-scan` | Runs Checkov over `infra/terraform` (also part of `make ci-terraform`) |
 | `make yaml-lint` | Runs strict yamllint over the repository |
 | `make openapi-lint` | Lints `contracts/openapi/openapi.yaml` with Redocly |
-| `make ci-contracts` | YAML lint plus OpenAPI lint |
+| `make openapi-breaking` | oasdiff breaking-change check against `OPENAPI_BASE_REF` (default `origin/main`); needs the ref fetched |
+| `make ci-contracts` | YAML lint, OpenAPI lint and breaking-change check |
+| `make secret-scan` | gitleaks over the git history with `.gitleaks.toml` |
 | `make agent-config-check` | Validates Claude settings and hook behaviour |
 
 ### Web (Angular PWA)
@@ -90,6 +97,8 @@ The backend reads its Cognito configuration from environment variables when it b
 | `COGNITO_APP_CLIENT_ID` | Yes | Cognito app client ID that issues the access tokens |
 
 If any variable is missing, empty or inconsistent with the region, the backend fails closed with an unavailable authentication configuration. It does not fall back to permissive defaults.
+
+The Lambda binary (`--features lambda`, ADR 021) additionally requires `TABLE_NAME`, `CORS_ALLOWED_ORIGINS` (comma-separated exact origins), `PUBLIC_APP_BASE_URL` (HTTPS), the execution-role credentials and the Lambda runtime variables, and accepts `RATE_LIMIT_CAPACITY` (1-10000) and `RATE_LIMIT_REFILL_PER_SECOND` (1-1000). Terraform (`modules/lambda_api`) sets them; a missing or invalid value aborts startup.
 
 Rules for local configuration:
 
