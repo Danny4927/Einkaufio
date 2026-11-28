@@ -171,3 +171,7 @@ Terraform plans are evidence of intended changes, not evidence that deployment s
 - `VerifiedActor` exists only at the API trust boundary and is created solely from verified Cognito claims. Keep its constructor unreachable from request DTOs or arbitrary strings; do not add public conversions from untrusted input.
 - Quality tooling without a current target (mutation testing, coverage thresholds, agent review automation) is scheduled by the trigger recorded in the roadmap's quality-gate track, not ahead of the code it protects.
 - Agent hooks and repository permission files are defense-in-depth only. CI, branch protection, code review and protected environments remain authoritative.
+
+### Re-recording visual baselines on the CI renderer
+
+Baselines must come from the CI renderer. To re-record them, add the label `update-visual-baselines` to a same-repository PR. The `Visual baselines` workflow (`.github/workflows/visual-baselines.yml`) runs `npm run e2e:visual -- --update-snapshots=all`, commits changed PNGs to the PR branch and removes the label. Commits pushed with `GITHUB_TOKEN` do not start CI; the next regular push re-runs it. Reviewers must inspect every screenshot diff before merging (ADR 010).
