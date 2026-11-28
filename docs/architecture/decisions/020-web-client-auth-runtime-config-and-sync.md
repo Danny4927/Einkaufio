@@ -17,7 +17,8 @@ public client: no client secret exists. The library is wrapped by `core/auth/Aut
 features never touch tokens.
 
 - Tokens, PKCE verifier, state and nonce are stored in `sessionStorage` (tab-scoped, cleared when
-  the tab closes), configured explicitly; nothing is written to `localStorage`.
+  the tab closes), configured explicitly; no token or flow state is written to `localStorage`
+  (ADR 023 adds only a non-secret digest marking the owner of the service-worker data cache).
 - ID-token validation (signature via JWKS, iss, aud, nonce, iat, exp) stays on; library logging
   is off because debug logs contain tokens.
 - Refresh tokens renew the session silently; reuse without rotation is refused, so the Cognito

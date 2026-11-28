@@ -2,11 +2,11 @@ import { DOCUMENT } from '@angular/common';
 import { computed, DestroyRef, inject, Injectable, InjectionToken, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
-import { OidcSecurityService } from 'angular-auth-oidc-client';
+import { LoginResponse, OidcSecurityService } from 'angular-auth-oidc-client';
 import { firstValueFrom, Observable } from 'rxjs';
 import { RUNTIME_CONFIG } from '../config/runtime-config';
 import { clearPendingInvite } from '../invite/pending-invite';
-import { purgeCachedApiReads } from '../pwa/data-cache';
+import { claimCachedApiReads, releaseCachedApiReads } from '../pwa/data-cache';
 import { DEFAULT_SIGNED_IN_URL, isSafeReturnUrl } from './return-url';
 
 /** `failed`: the IdP callback could not be completed (invalid state, token error, IdP down). */
@@ -37,23 +37,18 @@ export class AuthService {
   private readonly redirect = inject(EXTERNAL_REDIRECT);
   private readonly statusState = signal<AuthStatus>('pending');
   private ready: Promise<boolean> | null = null;
+  private libraryAuthenticated = false;
 
   readonly status = this.statusState.asReadonly();
   readonly isAuthenticated = computed(() => this.statusState() === 'signed-in');
 
-  /** Restores a stored session or completes an authorization-code callback. Idempotent. */
+  /**
+   * Restores a stored session or completes an authorization-code callback. Idempotent.
+   * Resolves only after the service worker's cached API reads belong to the verified subject
+   * (or are purged when nobody is signed in), so guarded pages never read another user's cache.
+   */
   initialize(): Promise<boolean> {
-    this.ready ??= firstValueFrom(this.oidc.checkAuth()).then(
-      (result) => {
-        this.statusState.set(result.isAuthenticated ? 'signed-in' : result.errorMessage ? 'failed' : 'signed-out');
-        this.followLibraryState();
-        return result.isAuthenticated;
-      },
-      () => {
-        this.statusState.set('failed');
-        return false;
-      },
-    );
+    this.ready ??= this.restoreSession();
     return this.ready;
   }
 
@@ -67,6 +62,8 @@ export class AuthService {
       this.rememberReturnUrl(returnUrl);
     }
     await this.initialize();
+    // Whoever signs in next must not start from cached reads of a previous session.
+    await releaseCachedApiReads(this.window());
     this.oidc.authorize();
   }
 
@@ -76,7 +73,7 @@ export class AuthService {
     this.storage()?.removeItem(RETURN_URL_KEY);
     clearPendingInvite(this.document);
     this.statusState.set('signed-out');
-    await purgeCachedApiReads(this.document.defaultView);
+    await releaseCachedApiReads(this.window());
     if (this.config.logoutUrl === null) {
       await this.router.navigateByUrl('/');
       return;
@@ -93,7 +90,7 @@ export class AuthService {
     }
     this.oidc.logoffLocal();
     this.statusState.set('signed-out');
-    void purgeCachedApiReads(this.document.defaultView);
+    void releaseCachedApiReads(this.window());
     void this.router.navigate(['/'], { queryParams: { sitzung: 'abgelaufen' } });
   }
 
@@ -116,15 +113,57 @@ export class AuthService {
     return isSafeReturnUrl(stored) ? stored : DEFAULT_SIGNED_IN_URL;
   }
 
+  private async restoreSession(): Promise<boolean> {
+    let result: LoginResponse;
+    try {
+      result = await firstValueFrom(this.oidc.checkAuth());
+    } catch {
+      await releaseCachedApiReads(this.window());
+      this.statusState.set('failed');
+      return false;
+    }
+    if (result.isAuthenticated) {
+      await this.claimCacheForSession();
+    } else {
+      await releaseCachedApiReads(this.window());
+    }
+    this.statusState.set(result.isAuthenticated ? 'signed-in' : result.errorMessage ? 'failed' : 'signed-out');
+    this.followLibraryState();
+    return result.isAuthenticated;
+  }
+
   private followLibraryState(): void {
-    // Picks up silent-renew failures and sign-outs in the library after initialization.
+    // Picks up silent-renew failures, sign-outs and new sessions in the library after initialization.
     this.oidc.isAuthenticated$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ isAuthenticated }) => {
-      if (isAuthenticated) {
-        this.statusState.set('signed-in');
-      } else if (this.statusState() === 'signed-in') {
+      if (isAuthenticated && this.statusState() !== 'signed-in') {
+        void this.claimCacheForSession().then(() => {
+          if (this.libraryAuthenticated) {
+            this.statusState.set('signed-in');
+          }
+        });
+      } else if (!isAuthenticated && this.statusState() === 'signed-in') {
         this.statusState.set('signed-out');
+        void releaseCachedApiReads(this.window());
       }
+      this.libraryAuthenticated = isAuthenticated;
     });
+  }
+
+  /** Hands the cached API reads to the subject of the library's validated ID token. */
+  private async claimCacheForSession(): Promise<void> {
+    let subject: string | null = null;
+    try {
+      const payload: unknown = await firstValueFrom(this.oidc.getPayloadFromIdToken());
+      const sub = typeof payload === 'object' && payload !== null ? (payload as { sub?: unknown }).sub : undefined;
+      subject = typeof sub === 'string' ? sub : null;
+    } catch {
+      // No readable ID token: claimCachedApiReads purges without recording an owner.
+    }
+    await claimCachedApiReads(this.window(), subject);
+  }
+
+  private window(): Window | null {
+    return this.document.defaultView;
   }
 
   private storage(): Storage | null {

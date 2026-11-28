@@ -24,5 +24,6 @@
 | [020](020-web-client-auth-runtime-config-and-sync.md) | Web client: Cognito code + PKCE, runtime config, visible-list polling with optimistic UI | Accepted |
 | [021](021-lambda-entry-point-and-composition-root.md) | Lambda entry point, fail-closed startup configuration, API-owned exact-origin CORS | Accepted |
 | [022](022-ci-cd-oidc-roles-and-release-promotion.md) | CI/CD: GitHub OIDC plan/deploy roles, reviewed prod plans, release promotion, CI gates | Accepted |
+| [023](023-service-worker-cache-ownership.md) | Service-worker cache ownership on shared devices (owner digest, purge on mismatch/sign-in/sign-out) | Accepted |
 
 ADRs record decisions and their trade-offs. Change accepted decisions through a superseding ADR rather than silently changing the architecture.

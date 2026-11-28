@@ -39,3 +39,12 @@ Roadmap A3, A8, D3 and D4 need deployments without long-lived AWS keys, PR plans
 - Dev and prod share one AWS account. Resource-level isolation relies on name prefixes and `Environment` tags; CloudFront OAC and response-headers policies have no resource-level scope. Separate accounts per environment remain the stronger option before production data matters (D3 review).
 - The IAM action lists are derived from the provider's API usage and have not run against AWS yet. The first plan and apply may surface `AccessDenied` for a missing read action; extend the list narrowly, never with service-wide wildcards.
 - Checkov does not evaluate the for_each deploy-policy documents; they are reviewed by hand (docs/terraform-scan.md).
+
+## Accepted risks
+
+These are known gaps of the single-account setup, accepted for dev and to be closed before production data matters (D3 review):
+
+- **Dev deploy role can modify shared CloudFront policies.** CloudFront origin access controls and response-headers policies support neither resource-level scoping nor tag conditions, so the dev deploy role can change the policies the prod distribution uses (including the CSP). Mitigation needs separate AWS accounts per environment; until then a compromised dev deployment can weaken prod response headers.
+- **The PR plan role can read every environment's state.** `s3:GetObject` covers the whole state prefix, so any same-repository PR branch can read dev and prod state, which contains resource attributes and outputs (no application data, but e.g. alert subscription endpoints). Per-environment plan roles or state buckets would narrow this.
+- **The plan-equality gate compares only addresses and actions.** The prod apply refuses a change set that differs from the reviewed one in resource addresses or actions, but a changed attribute value under the same address and action passes. The gate relies on the same release commit and artifact and on environment approval; comparing a digest of the redacted attribute diff would close it.
+- **CSP `connect-src` allows any regional Lambda Function URL.** `https://*.lambda-url.<region>.on.aws` is a wildcard because the function URL host is only known after apply; injected script could exfiltrate to an attacker-owned function URL in the same region. A custom API domain or writing the exact host into the response-headers policy removes the wildcard.

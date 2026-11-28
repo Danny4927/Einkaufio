@@ -77,6 +77,7 @@ Deleting an item writes `TOMB#i` with the list version of the deletion in the sa
 - Invitation ids are unique per household (`HOUSEHOLD#h / INVITE#<id>`); token hashes are unique globally (`INVITE#<hash>`). Every invitation operation is household-scoped, so no global id index is kept.
 - The Lambda IAM policy (`modules/lambda_api`) gained `dynamodb:BatchWriteItem` for the sweeps; transactions are authorized through the existing per-item actions.
 - Table creation stays in Terraform (`modules/dynamodb_table`). Tests create throwaway tables with the same `PK`/`SK` string key schema.
+- Tombstone pruning is deferred: `TOMB#i` records accumulate with deletions for the list's lifetime, adding storage and sync-query cost on long-lived lists with heavy churn. Revisit once tombstone volume is measured in dev (D5) by introducing a "changes available since" floor on the list metadata, below which clients reload a snapshot.
 - The composition root (A4) still has to build the SDK client (region, credentials, `https_client()`) and pass the table name.
 
 ## Alternatives

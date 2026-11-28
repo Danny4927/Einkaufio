@@ -80,7 +80,8 @@
 ### Angular PWA
 - Use a maintained OIDC/Cognito library.
 - Prefer authorization-code flow with PKCE where supported.
-- Avoid putting long-lived secrets in localStorage.
+- Avoid putting long-lived secrets in localStorage. The only localStorage entry is a non-secret SHA-256 digest of the verified `sub` that marks the owner of the service-worker data cache (ADR 023).
+- Cached API reads (service-worker data group, keyed by URL only) belong to one verified subject: they are purged when the owner marker is absent or differs, when no session exists at start-up, before every sign-in redirect, on sign-out, on an API 401 and when silent renewal ends the session. Concurrent sessions of different users in one browser profile are an accepted residual risk (ADR 023).
 - Use CSP/security headers via CloudFront response headers policy.
 - Do not send access tokens or invite secrets to analytics.
 
@@ -98,5 +99,5 @@
 - Choose backup/PITR before production data becomes important.
 - Document restore tests, not only backup configuration.
 - Provide account deletion (including memberships and invitations) and a personal data export before production (GDPR; roadmap Phase D2).
-- Account deletion (`DELETE /api/me`, ADR 018) acts only on the verified principal's data: it deletes households the caller owns alone, ends other memberships, deletes personal lists with items, removes invitations the caller created and finally the profile. An owner of a household with other members is refused (`409 owner_must_transfer_ownership`) before anything is deleted, so other members never lose shared lists. Steps are idempotent and repeatable after a conflict or outage. Items the caller added to household lists remain with the household and keep the opaque `createdBy` subject. Deleting the Cognito user is a separate client step (Cognito `DeleteUser`).
+- Account deletion (`DELETE /api/me`, ADR 018) acts only on the verified principal's data: it deletes households the caller owns alone, ends other memberships, deletes personal lists with items, removes invitations the caller created and finally the profile. An owner of a household with other members is refused (`409 owner_must_transfer_ownership`) before anything is deleted, so other members never lose shared lists. Steps are idempotent and repeatable after a conflict or outage. Items the caller added to household lists remain with the household and keep the opaque `createdBy` subject. Deleting the Cognito user is a separate step (Cognito `DeleteUser`) that is not implemented yet; the account and privacy pages say so and point to a deletion request to the operator.
 - Data export (`GET /api/me/export`) returns the profile, memberships and all lists the caller can currently access with their items, read through the same access-scoped ports as every request; it is sent with `Cache-Control: no-store` and never contains invitation tokens or hashes.

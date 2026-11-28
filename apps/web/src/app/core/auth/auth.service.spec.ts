@@ -7,6 +7,19 @@ import { RUNTIME_CONFIG, RuntimeConfig } from '../config/runtime-config';
 import { TEST_RUNTIME_CONFIG } from '../testing/test-config';
 import { AuthService, EXTERNAL_REDIRECT } from './auth.service';
 import { FakeOidcSecurityService } from '../testing/fake-oidc';
+import { CACHE_OWNER_KEY } from '../pwa/data-cache';
+
+const DATA_CACHE = 'ngsw:/:1:data:list-reads:cache';
+const ASSET_CACHE = 'ngsw:/:1:assets:app-shell:cache';
+
+/** Stand-in for the service worker's Cache Storage (jsdom has none). */
+class FakeCaches {
+  readonly names = new Set([DATA_CACHE, ASSET_CACHE]);
+  keys = async () => [...this.names];
+  delete = async (name: string) => this.names.delete(name);
+}
+
+let caches: FakeCaches;
 
 const redirect = vi.fn<(url: string) => void>();
 
@@ -27,7 +40,16 @@ function setup(oidc: FakeOidcSecurityService, config: RuntimeConfig = TEST_RUNTI
 }
 
 describe('AuthService', () => {
-  afterEach(() => sessionStorage.clear());
+  beforeEach(() => {
+    caches = new FakeCaches();
+    Object.defineProperty(window, 'caches', { value: caches, configurable: true });
+  });
+
+  afterEach(() => {
+    sessionStorage.clear();
+    localStorage.clear();
+    Reflect.deleteProperty(window, 'caches');
+  });
 
   it('restores a session once, even when initialized repeatedly', async () => {
     const oidc = new FakeOidcSecurityService().signedIn();
@@ -56,8 +78,93 @@ describe('AuthService', () => {
     const oidc = new FakeOidcSecurityService().signedIn();
     const { auth } = setup(oidc);
     await auth.initialize();
+    caches.names.add(DATA_CACHE);
     oidc.isAuthenticated$.next({ isAuthenticated: false, allConfigsAuthenticated: [] });
     expect(auth.status()).toBe('signed-out');
+    await vi.waitFor(() => expect(caches.names.has(DATA_CACHE)).toBe(false));
+    expect(localStorage.getItem(CACHE_OWNER_KEY)).toBeNull();
+    expect(caches.names.has(ASSET_CACHE)).toBe(true);
+  });
+
+  it('purges cached reads before initialization resolves when nobody is signed in', async () => {
+    localStorage.setItem(CACHE_OWNER_KEY, 'previous-owner');
+    const { auth } = setup(new FakeOidcSecurityService());
+    await auth.initialize();
+    expect(caches.names.has(DATA_CACHE)).toBe(false);
+    expect(caches.names.has(ASSET_CACHE)).toBe(true);
+    expect(localStorage.getItem(CACHE_OWNER_KEY)).toBeNull();
+  });
+
+  it('purges cached reads when the sign-in callback fails', async () => {
+    const failing = new FakeOidcSecurityService();
+    failing.loginResponse = throwError(() => new Error('state mismatch'));
+    const { auth } = setup(failing);
+    await auth.initialize();
+    expect(caches.names.has(DATA_CACHE)).toBe(false);
+  });
+
+  it('keeps cached reads for the same subject and purges them for another one', async () => {
+    const anna = setup(new FakeOidcSecurityService().signedIn('user-anna'));
+    await anna.auth.initialize();
+    const marker = localStorage.getItem(CACHE_OWNER_KEY);
+    expect(marker).toMatch(/^[0-9a-f]{64}$/);
+    expect(marker).not.toContain('user-anna');
+    expect(JSON.stringify({ ...localStorage })).not.toContain('access');
+
+    // A later tab of the same user (sessionStorage is gone, the cache and marker are not).
+    caches.names.add(DATA_CACHE);
+    TestBed.resetTestingModule();
+    await setup(new FakeOidcSecurityService().signedIn('user-anna')).auth.initialize();
+    expect(caches.names.has(DATA_CACHE)).toBe(true);
+
+    TestBed.resetTestingModule();
+    const ben = setup(new FakeOidcSecurityService().signedIn('user-ben'));
+    await ben.auth.initialize();
+    expect(ben.auth.status()).toBe('signed-in');
+    expect(caches.names.has(DATA_CACHE)).toBe(false);
+    expect(localStorage.getItem(CACHE_OWNER_KEY)).not.toBe(marker);
+  });
+
+  it('purges cached reads and records no owner when the ID token carries no subject', async () => {
+    const oidc = new FakeOidcSecurityService().signedIn();
+    oidc.idTokenPayload = {};
+    const { auth } = setup(oidc);
+    await auth.initialize();
+    expect(caches.names.has(DATA_CACHE)).toBe(false);
+    expect(localStorage.getItem(CACHE_OWNER_KEY)).toBeNull();
+
+    TestBed.resetTestingModule();
+    const unreadable = new FakeOidcSecurityService().signedIn();
+    unreadable.getPayloadFromIdToken.mockReturnValue(throwError(() => new Error('no id token')));
+    caches.names.add(DATA_CACHE);
+    await setup(unreadable).auth.initialize();
+    expect(caches.names.has(DATA_CACHE)).toBe(false);
+    expect(localStorage.getItem(CACHE_OWNER_KEY)).toBeNull();
+  });
+
+  it('claims the cache when the library reports a new session after initialization', async () => {
+    const oidc = new FakeOidcSecurityService();
+    const { auth } = setup(oidc);
+    await auth.initialize();
+    caches.names.add(DATA_CACHE);
+    oidc.idTokenPayload = { sub: 'user-ben' };
+    oidc.isAuthenticated$.next({ isAuthenticated: true, allConfigsAuthenticated: [] });
+    await vi.waitFor(() => expect(auth.status()).toBe('signed-in'));
+    expect(caches.names.has(DATA_CACHE)).toBe(false);
+    expect(localStorage.getItem(CACHE_OWNER_KEY)).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('purges cached reads before redirecting to the hosted UI', async () => {
+    const oidc = new FakeOidcSecurityService();
+    const { auth } = setup(oidc);
+    await auth.initialize();
+    caches.names.add(DATA_CACHE);
+    let cachedAtRedirect: boolean | null = null;
+    oidc.authorize.mockImplementation(() => {
+      cachedAtRedirect = caches.names.has(DATA_CACHE);
+    });
+    await auth.signIn();
+    expect(cachedAtRedirect).toBe(false);
   });
 
   it('remembers only safe return urls and consumes them once', async () => {
@@ -95,6 +202,8 @@ describe('AuthService', () => {
     await auth.signOut();
     expect(oidc.logoffLocal).toHaveBeenCalled();
     expect(auth.status()).toBe('signed-out');
+    expect(caches.names.has(DATA_CACHE)).toBe(false);
+    expect(localStorage.getItem(CACHE_OWNER_KEY)).toBeNull();
     expect(router.navigateByUrl).toHaveBeenCalledWith('/');
     expect(redirect).not.toHaveBeenCalled();
   });
@@ -114,9 +223,12 @@ describe('AuthService', () => {
     const oidc = new FakeOidcSecurityService().signedIn();
     const { auth, router } = setup(oidc);
     await auth.initialize();
+    caches.names.add(DATA_CACHE);
     auth.expireSession();
     auth.expireSession();
     expect(oidc.logoffLocal).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(caches.names.has(DATA_CACHE)).toBe(false));
+    expect(localStorage.getItem(CACHE_OWNER_KEY)).toBeNull();
     expect(router.navigate).toHaveBeenCalledWith(['/'], { queryParams: { sitzung: 'abgelaufen' } });
   });
 });

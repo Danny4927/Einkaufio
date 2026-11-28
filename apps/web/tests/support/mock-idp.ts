@@ -34,6 +34,8 @@ export class MockIdp {
   readonly tokenRequests: URLSearchParams[] = [];
   readonly logoutRequests: URLSearchParams[] = [];
   pkceVerified = false;
+  /** `sub` of the next ID token; change it to sign in as another user on the same device. */
+  subject = 'e2e-user-anna';
   private readonly codes = new Map<string, PendingAuthorization>();
 
   async install(page: Page): Promise<void> {
@@ -138,7 +140,7 @@ export class MockIdp {
       JSON.stringify({
         iss: ISSUER,
         aud: CLIENT_ID,
-        sub: 'e2e-user-anna',
+        sub: this.subject,
         token_use: 'id',
         email: 'anna@example.test',
         auth_time: now,
