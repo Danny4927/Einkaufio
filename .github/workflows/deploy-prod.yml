@@ -1,0 +1,126 @@
+name: Deploy prod
+
+# Protected production deployment (roadmap D3, ADR 022). Promotes the release artifact of a
+# successful "Deploy dev" run of main unchanged. A read-only plan is published first; the
+# deploy job waits for the approval required by the GitHub environment "prod", then makes a
+# fresh plan, refuses to apply it unless it equals the reviewed plan, applies and smoke-tests.
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_run_id:
+        description: Run ID of a successful "Deploy dev" run on main whose release to promote.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: release / resolve
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      actions: read
+    outputs:
+      commit_sha: ${{ steps.run.outputs.commit_sha }}
+    steps:
+      - name: Require a successful dev deployment of main
+        id: run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.release_run_id }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::release_run_id must be numeric"; exit 1; }
+          run="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}")"
+          path="$(jq -r .path <<<"$run")"
+          conclusion="$(jq -r .conclusion <<<"$run")"
+          branch="$(jq -r .head_branch <<<"$run")"
+          sha="$(jq -r .head_sha <<<"$run")"
+          if [ "$path" != ".github/workflows/deploy-dev.yml" ] || [ "$conclusion" != "success" ] || [ "$branch" != "main" ]; then
+            echo "::error::run $RUN_ID is not a successful Deploy dev run on main ($path, $conclusion, $branch)"
+            exit 1
+          fi
+          echo "commit_sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Promoting release of run $RUN_ID, commit \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
+
+  plan:
+    name: infrastructure / terraform-plan (prod, for review)
+    needs: resolve
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    env:
+      ROOT: infra/terraform/environments/prod
+      TF_IN_AUTOMATION: "1"
+      TF_INPUT: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.commit_sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ needs.resolve.outputs.commit_sha }}
+          path: ${{ runner.temp }}/release
+          run-id: ${{ inputs.release_run_id }}
+          github-token: ${{ github.token }}
+      - name: Verify release checksums
+        working-directory: ${{ runner.temp }}/release
+        run: sha256sum --check --strict SHA256SUMS
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          role-session-name: plan-prod-${{ github.run_id }}
+          aws-region: ${{ vars.AWS_REGION || 'eu-central-1' }}
+      - name: Terraform plan (read-only, no state lock)
+        env:
+          ALERT_EMAILS_JSON: ${{ secrets.ALERT_EMAILS_JSON }}
+          BOUNDARY_ARN: ${{ vars.PROD_PERMISSIONS_BOUNDARY_ARN }}
+        run: |
+          test -n "$ALERT_EMAILS_JSON" || { echo "::error::secret ALERT_EMAILS_JSON is not set"; exit 1; }
+          test -n "$BOUNDARY_ARN" || { echo "::error::variable PROD_PERMISSIONS_BOUNDARY_ARN is not set"; exit 1; }
+          export TF_VAR_alert_emails="$ALERT_EMAILS_JSON"
+          export TF_VAR_permissions_boundary_arn="$BOUNDARY_ARN"
+          export TF_VAR_lambda_package_path="$RUNNER_TEMP/release/bootstrap.zip"
+          export TF_VAR_deployment_commit="${{ needs.resolve.outputs.commit_sha }}"
+          terraform -chdir="$ROOT" init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+          terraform -chdir="$ROOT" plan -input=false -lock=false -no-color -out=review.tfplan > /dev/null
+          terraform -chdir="$ROOT" show -json review.tfplan > "$RUNNER_TEMP/plan.json"
+          rm -f "$ROOT/review.tfplan"
+          mkdir -p reviewed-plan
+          python3 scripts/plan_summary.py summarize "$RUNNER_TEMP/plan.json" \
+            reviewed-plan/summary.md reviewed-plan/changes.json \
+            "Prod plan for review @ ${{ needs.resolve.outputs.commit_sha }}"
+          rm -f "$RUNNER_TEMP/plan.json"
+          cat reviewed-plan/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prod-reviewed-plan
+          path: reviewed-plan/
+          retention-days: 30
+
+  deploy:
+    needs: [resolve, plan]
+    uses: ./.github/workflows/deploy-environment.yml
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    with:
+      environment: prod
+      commit_sha: ${{ needs.resolve.outputs.commit_sha }}
+      release_run_id: ${{ inputs.release_run_id }}
+      reviewed_changes_artifact: prod-reviewed-plan
+      smoke_require_auth: ${{ vars.PROD_SMOKE_AUTH == '1' && '1' || '0' }}
+    secrets: inherit

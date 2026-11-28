@@ -1,0 +1,79 @@
+name: Deploy dev
+
+# Continuous deployment of main to dev (roadmap A3/A8, ADR 022): build the Lambda and web
+# artifacts once, publish them as the release artifact of this run (promoted unchanged to
+# prod by deploy-prod.yml), then deploy and smoke-test dev.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Deployments of one environment never overlap and are never cancelled half-way.
+  group: deploy-dev
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: release / build-lambda-and-web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-gnu
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install zig and cargo-zigbuild (pinned)
+        run: python -m pip install ziglang==0.14.1
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild@0.20.1
+      - name: Build Lambda artifact (aarch64, provided.al2023)
+        run: make lambda-build
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: apps/web/.nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Pin npm
+        run: npm install --global npm@10.9.2
+      - name: Build web artifact
+        run: make web-build
+      - name: Assemble release (checksums and commit)
+        run: |
+          mkdir -p release
+          cp backend/target/lambda/einkaufio-api/bootstrap.zip release/
+          # The runtime config is environment-specific and written at deploy time.
+          rm -f apps/web/dist/einkaufio-web/browser/config.json
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+            -C apps/web/dist/einkaufio-web/browser -cf - . | gzip -n > release/web.tar.gz
+          jq -n --arg commit "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" \
+            '{commit: $commit, buildRunId: $run}' > release/release.json
+          (cd release && sha256sum bootstrap.zip web.tar.gz release.json > SHA256SUMS)
+          cat release/SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ github.sha }}
+          path: release/
+          if-no-files-found: error
+          # Prod promotes this artifact; keep it long enough for a rollback (runbook).
+          retention-days: 90
+
+  deploy:
+    needs: build
+    uses: ./.github/workflows/deploy-environment.yml
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    with:
+      environment: dev
+      commit_sha: ${{ github.sha }}
+      release_run_id: ${{ github.run_id }}
+    secrets: inherit

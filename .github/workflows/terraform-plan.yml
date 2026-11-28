@@ -1,0 +1,105 @@
+name: Terraform plan
+
+# Read-only plan of every environment root for pull requests (roadmap A3, ADR 022). Uses the
+# plan role (no write permission anywhere; -lock=false) and publishes a summary of resource
+# addresses and actions as an artifact and job summary. Full plans are not published: they
+# can contain personal data (alert e-mail addresses).
+
+on:
+  pull_request:
+    paths:
+      - 'infra/terraform/**'
+      - '.github/workflows/terraform-plan.yml'
+      - 'scripts/plan_summary.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-plan-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: infrastructure / terraform-plan (${{ matrix.environment }})
+    runs-on: ubuntu-latest
+    # Fork pull requests get no OIDC token and no variables; never attempt a plan for them.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [dev, prod]
+    env:
+      ROOT: infra/terraform/environments/${{ matrix.environment }}
+      # Repository variables (non-secret): AWS_PLAN_ROLE_ARN, TF_STATE_BUCKET and
+      # TF_PLAN_ENVIRONMENTS (space-separated, e.g. "dev" until prod exists).
+      PLAN_ENVIRONMENTS: ${{ vars.TF_PLAN_ENVIRONMENTS }}
+    steps:
+      - name: Check whether this environment is configured for plans
+        id: enabled
+        run: |
+          if [ -z "${{ vars.AWS_PLAN_ROLE_ARN }}" ] || [ -z "${{ vars.TF_STATE_BUCKET }}" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::SKIPPED: AWS_PLAN_ROLE_ARN/TF_STATE_BUCKET not configured (docs/runbooks/ci-cd-setup.md). No plan was produced."
+          elif [[ " $PLAN_ENVIRONMENTS " != *" ${{ matrix.environment }} "* ]]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::SKIPPED: ${{ matrix.environment }} is not listed in TF_PLAN_ENVIRONMENTS. No plan was produced."
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.enabled.outputs.enabled == 'true'
+      - uses: hashicorp/setup-terraform@v3
+        if: steps.enabled.outputs.enabled == 'true'
+        with:
+          terraform_version: 1.10.5
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: steps.enabled.outputs.enabled == 'true'
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          role-session-name: plan-pr-${{ github.event.pull_request.number }}-${{ matrix.environment }}
+          aws-region: eu-central-1
+      - name: Placeholder Lambda package
+        if: steps.enabled.outputs.enabled == 'true'
+        # The plan does not build the Rust artifact; the Lambda code hash therefore always
+        # differs from the deployed one. The summary notes this.
+        run: |
+          printf '\177ELF placeholder' > "$RUNNER_TEMP/bootstrap"
+          python3 scripts/package_lambda.py "$RUNNER_TEMP/bootstrap" "$RUNNER_TEMP/bootstrap.zip"
+      - name: Terraform init and plan (read-only, no state lock)
+        if: steps.enabled.outputs.enabled == 'true'
+        env:
+          TF_IN_AUTOMATION: "1"
+          TF_INPUT: "0"
+          TF_VAR_lambda_package_path: ${{ runner.temp }}/bootstrap.zip
+          ALERT_EMAILS_JSON: ${{ secrets.ALERT_EMAILS_JSON }}
+          BOUNDARY_ARN: ${{ matrix.environment == 'dev' && vars.DEV_PERMISSIONS_BOUNDARY_ARN || vars.PROD_PERMISSIONS_BOUNDARY_ARN }}
+        run: |
+          # Unset optional values must stay null in Terraform, not become empty strings.
+          test -n "$ALERT_EMAILS_JSON" || { echo "::error::secret ALERT_EMAILS_JSON is not set"; exit 1; }
+          export TF_VAR_alert_emails="$ALERT_EMAILS_JSON"
+          if [ -n "$BOUNDARY_ARN" ]; then export TF_VAR_permissions_boundary_arn="$BOUNDARY_ARN"; fi
+          terraform -chdir="$ROOT" init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+          terraform -chdir="$ROOT" plan -input=false -lock=false -no-color -out=plan.tfplan > /dev/null
+          terraform -chdir="$ROOT" show -json plan.tfplan > "$RUNNER_TEMP/plan.json"
+          rm -f "$ROOT/plan.tfplan"
+      - name: Summarise plan
+        if: steps.enabled.outputs.enabled == 'true'
+        run: |
+          mkdir -p plan-summary
+          python3 scripts/plan_summary.py summarize "$RUNNER_TEMP/plan.json" \
+            plan-summary/summary.md plan-summary/changes.json \
+            "Terraform plan: ${{ matrix.environment }} (PR #${{ github.event.pull_request.number }}, ${{ github.event.pull_request.head.sha }})"
+          echo "_Lambda code changes are expected: PR plans use a placeholder package._" >> plan-summary/summary.md
+          cat plan-summary/summary.md >> "$GITHUB_STEP_SUMMARY"
+          rm -f "$RUNNER_TEMP/plan.json"
+      - uses: actions/upload-artifact@v4
+        if: steps.enabled.outputs.enabled == 'true'
+        with:
+          name: terraform-plan-summary-${{ matrix.environment }}
+          path: plan-summary/
+          retention-days: 14

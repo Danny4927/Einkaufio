@@ -6,3 +6,9 @@ members = [
     "crates/adapters",
     "crates/api",
 ]
+
+# Lambda artifact (`make lambda-build`): small, fast-starting binary; symbols stripped.
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = "symbols"

@@ -4,18 +4,40 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[features]
+# Lambda entry point (roadmap A4, ADR 021): the `einkaufio-api` binary with the DynamoDB
+# adapter and the Lambda runtime. Off by default so that workspace builds and tests do not
+# compile the AWS SDK or the runtime (ADR 019); `make lint` and `make lambda-build` enable it.
+lambda = [
+    "dep:lambda_http",
+    "einkaufio-adapters/dynamodb",
+    "tokio/macros",
+    "tokio/rt-multi-thread",
+]
+
 [dependencies]
 axum = "0.8"
+einkaufio-adapters = { path = "../adapters" }
 einkaufio-application = { path = "../application" }
 serde = { version = "1", features = ["derive"] }
 jsonwebtoken = "9"
+# Function URL events use the API Gateway HTTP API (v2) payload; no other event source is used.
+lambda_http = { version = "1.3.2", default-features = false, features = ["apigw_http"], optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 tokio = { version = "1", features = ["sync", "time"] }
+# Exact-origin CORS (ADR 021); tower-http is already in the graph through reqwest.
+tower-http = { version = "0.6", default-features = false, features = ["cors"] }
 
 [dev-dependencies]
+einkaufio-adapters = { path = "../adapters", features = ["test-support"] }
 base64 = "0.22"
 rand = "0.8"
 rsa = { version = "0.9", features = ["pem"] }
 serde_json = "1"
 tower = { version = "0.5", features = ["util"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+
+[[bin]]
+name = "einkaufio-api"
+path = "src/main.rs"
+required-features = ["lambda"]

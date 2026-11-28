@@ -24,11 +24,44 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Backend verification
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.22.1
+      - name: Backend verification (includes Clippy of the Lambda binary and script tests)
         run: make ci-backend
+      - name: Dependency policy (licenses, advisories, bans, sources)
+        run: make deny
+
+  backend-dynamodb:
+    name: backend / dynamodb-local-contracts
+    runs-on: ubuntu-latest
+    services:
+      dynamodb:
+        # Pinned DynamoDB Local release; the image starts with -inMemory by default.
+        image: amazon/dynamodb-local:3.3.2
+        ports:
+          - 8000:8000
+    env:
+      DYNAMODB_ENDPOINT: http://localhost:8000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Wait for DynamoDB Local
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl --silent --output /dev/null "$DYNAMODB_ENDPOINT"; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "DynamoDB Local did not become reachable" >&2
+          exit 1
+      - name: DynamoDB adapter unit, contract and race tests (fails if no endpoint)
+        run: make test-dynamodb
 
   web:
-    name: web / build-e2e-visual-capture
+    name: web / lint-unit-build-e2e-visual-capture
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -39,7 +72,7 @@ jobs:
           cache-dependency-path: apps/web/package-lock.json
       - name: Pin npm
         run: npm install --global npm@10.9.2
-      - name: Build, install Playwright and run E2E/screenshot smoke tests
+      - name: Lint, unit test, build, install Playwright and run E2E/screenshot smoke tests
         run: make ci-web PLAYWRIGHT_INSTALL="npx playwright install --with-deps chromium"
       - name: Upload Playwright evidence
         if: always()
@@ -53,31 +86,64 @@ jobs:
           retention-days: 14
 
   terraform:
-    name: infrastructure / terraform-format-validate
+    name: infrastructure / terraform-format-validate-scan
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: 1.10.5
-      - name: Terraform verification
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Checkov (pinned, docs/terraform-scan.md)
+        run: python -m pip install checkov==3.2.469
+      - name: Terraform fmt, validate and Checkov scan
         run: make ci-terraform
 
   contracts:
-    name: contracts / yaml-openapi-lint
+    name: contracts / yaml-openapi-lint-breaking
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch the default branch for the breaking-change baseline
+        run: git fetch --no-tags --depth=1 origin "+refs/heads/main:refs/remotes/origin/main"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - uses: actions/setup-node@v4
         with:
           node-version-file: apps/web/.nvmrc
-      - name: Install yamllint
-        run: python -m pip install yamllint==1.35.1
-      - name: Lint YAML and OpenAPI contract
-        run: make ci-contracts
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: false
+      - name: Install yamllint and oasdiff (pinned)
+        run: |
+          python -m pip install yamllint==1.35.1
+          go install github.com/oasdiff/oasdiff@v1.37.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Lint YAML and OpenAPI contract, detect breaking changes against main
+        run: make ci-contracts OPENAPI_BASE_REF=origin/main
+
+  secrets:
+    name: security / gitleaks-secret-scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history: every commit of the branch is scanned, not only the tip.
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: false
+      - name: Install gitleaks (pinned)
+        run: |
+          go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Scan git history for secrets (findings redacted)
+        run: make secret-scan
 
   agent-config:
     name: agent-config / settings-hook-shellcheck

@@ -4,4 +4,7 @@
 //! wiring belong here. Business rules stay in domain/application.
 
 pub mod auth;
+pub mod composition;
+pub mod config;
+pub mod cors;
 pub mod http;

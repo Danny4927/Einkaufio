@@ -153,11 +153,13 @@ For Terraform changes, preserve:
 - terraform fmt -check output.
 - terraform init -backend=false and terraform validate output for static validation.
 - Static security scan report (for example Checkov or Trivy config) with findings reviewed.
-- PR plan summary and full plan artifact handled as sensitive data.
+- PR plan summary (resource addresses and actions, artifact `terraform-plan-summary-<env>`); full plans are not published because they can contain personal data (ADR 022).
 - Explicit review of creates, updates, deletes, IAM changes, public exposure, data retention and cost impact.
 - Apply run reference for changes actually deployed.
 - Post-apply smoke tests and resource/configuration checks.
 - Rollback/recovery steps, especially for stateful resources and data stores.
+
+CI gates added with A3 (ADR 022): `make ci-terraform` includes the Checkov scan; `make secret-scan` (gitleaks, full history); `make openapi-breaking` (oasdiff against `origin/main`, part of `make ci-contracts`) fails on ERR-level breaking changes unless `info.version`'s major version is raised; `make scripts-test` unit-tests the smoke-test, packaging and plan-summary scripts.
 
 Terraform plans are evidence of intended changes, not evidence that deployment succeeded. An apply is not evidence that the application works; smoke tests are still required.
 
@@ -169,3 +171,7 @@ Terraform plans are evidence of intended changes, not evidence that deployment s
 - `VerifiedActor` exists only at the API trust boundary and is created solely from verified Cognito claims. Keep its constructor unreachable from request DTOs or arbitrary strings; do not add public conversions from untrusted input.
 - Quality tooling without a current target (mutation testing, coverage thresholds, agent review automation) is scheduled by the trigger recorded in the roadmap's quality-gate track, not ahead of the code it protects.
 - Agent hooks and repository permission files are defense-in-depth only. CI, branch protection, code review and protected environments remain authoritative.
+
+### Re-recording visual baselines on the CI renderer
+
+Baselines must come from the CI renderer. To re-record them, add the label `update-visual-baselines` to a same-repository PR. The `Visual baselines` workflow (`.github/workflows/visual-baselines.yml`) runs `npm run e2e:visual -- --update-snapshots=all`, commits changed PNGs to the PR branch and removes the label. Commits pushed with `GITHUB_TOKEN` do not start CI; the next regular push re-runs it. Reviewers must inspect every screenshot diff before merging (ADR 010).

@@ -1,0 +1,175 @@
+<section class="page" aria-labelledby="household-title">
+  <a class="back" routerLink="/haushalte"><span aria-hidden="true">←</span> Alle Haushalte</a>
+
+  @switch (state()) {
+    @case ('loading') {
+      <p class="status" role="status">Haushalt wird geladen …</p>
+    }
+    @case ('not-found') {
+      <div class="state-card" role="alert">
+        <h1 id="household-title">Haushalt nicht gefunden</h1>
+        <p>Diesen Haushalt gibt es nicht (mehr) oder du bist kein Mitglied.</p>
+        <a class="secondary" routerLink="/haushalte">Zur Übersicht</a>
+      </div>
+    }
+    @case ('error') {
+      <div class="state-card error" role="alert">
+        <h1 id="household-title">Haushalt konnte nicht geladen werden</h1>
+        <p>Bitte prüfe deine Verbindung und versuche es erneut.</p>
+        <button class="secondary" type="button" (click)="retry()">Erneut versuchen</button>
+      </div>
+    }
+    @case ('ready') {
+      @if (household(); as household) {
+        <header>
+          <p class="eyebrow">HAUSHALT · {{ roleLabel(household.role).toUpperCase() }}</p>
+          <h1 id="household-title">{{ household.name }}</h1>
+        </header>
+
+        @if (error(); as message) {
+          <p class="form-error" role="alert">{{ message }}</p>
+        }
+        @if (notice(); as message) {
+          <p class="success" role="status">{{ message }}</p>
+        }
+
+        <form class="inline-form" #listForm (submit)="createList($event, listForm)" aria-label="Neue Haushaltsliste anlegen" novalidate>
+          <label class="field">
+            <span class="field-label">Neue Haushaltsliste</span>
+            <input name="listName" type="text" autocomplete="off" placeholder="z. B. Wocheneinkauf" [attr.maxlength]="maxListName" required />
+          </label>
+          <button class="primary" type="submit" [disabled]="!canMutate()">Liste anlegen</button>
+        </form>
+
+        <section class="panel" aria-labelledby="members-title">
+          <h2 id="members-title">Mitglieder ({{ household.members.length }})</h2>
+          <ul class="rows" aria-label="Mitglieder">
+            @for (member of household.members; track member.userId) {
+              <li class="row">
+                <div class="row-main">
+                  <span class="row-title">{{ member.userId }}</span>
+                  <span class="row-meta">{{ roleLabel(member.role) }}</span>
+                </div>
+                @if (isOwner() && member.role !== 'OWNER') {
+                  <div class="row-actions">
+                    <button class="secondary" type="button" [disabled]="!canMutate()" (click)="ask({ kind: 'transfer', userId: member.userId })" [attr.aria-label]="'Besitz übertragen an ' + member.userId">Besitz übertragen</button>
+                    <button class="danger" type="button" [disabled]="!canMutate()" (click)="ask({ kind: 'remove', userId: member.userId })" [attr.aria-label]="member.userId + ' entfernen'">Entfernen</button>
+                  </div>
+                }
+                @if (isConfirming('transfer', member)) {
+                  <div class="confirm" role="group" aria-label="Übertragung bestätigen">
+                    <p>{{ member.userId }} wird Besitzer. Du bleibst Mitglied und verlierst die Verwaltungsrechte.</p>
+                    <div class="confirm-actions">
+                      <button class="primary" type="button" [disabled]="!canMutate()" (click)="confirm()">Jetzt übertragen</button>
+                      <button class="ghost" type="button" (click)="cancel()">Abbrechen</button>
+                    </div>
+                  </div>
+                }
+                @if (isConfirming('remove', member)) {
+                  <div class="confirm" role="group" aria-label="Entfernen bestätigen">
+                    <p>{{ member.userId }} verliert den Zugriff auf alle Listen dieses Haushalts.</p>
+                    <div class="confirm-actions">
+                      <button class="danger solid" type="button" [disabled]="!canMutate()" (click)="confirm()">Mitglied entfernen</button>
+                      <button class="ghost" type="button" (click)="cancel()">Abbrechen</button>
+                    </div>
+                  </div>
+                }
+              </li>
+            }
+          </ul>
+        </section>
+
+        @if (isOwner()) {
+          <section class="panel" aria-labelledby="invites-title">
+            <h2 id="invites-title">Einladungen</h2>
+            <p>Ein Einladungslink wird nur einmal angezeigt. Teile ihn nur mit Personen, die beitreten sollen.</p>
+            <div>
+              <button class="primary" type="button" [disabled]="!canMutate()" (click)="createInvite()">Einladungslink erstellen</button>
+            </div>
+            @if (createdInvite(); as invite) {
+              <div class="invite-link">
+                <label class="field">
+                  <span class="field-label">Einladungslink (nur jetzt sichtbar)</span>
+                  <input type="text" readonly [value]="invite.inviteUrl" />
+                </label>
+                <p class="row-meta">Gültig bis {{ formatDate(invite.expiresAt) }}, höchstens {{ invite.maxUses }}-mal nutzbar.</p>
+                <div class="confirm-actions">
+                  <button class="secondary" type="button" (click)="copyInvite()">Link kopieren</button>
+                  <button class="ghost" type="button" (click)="hideInvite()">Link ausblenden</button>
+                </div>
+                <p class="row-meta" role="status">
+                  @switch (copied()) {
+                    @case ('copied') { Link wurde kopiert. }
+                    @case ('failed') { Kopieren nicht möglich – bitte markiere den Link und kopiere ihn manuell. }
+                  }
+                </p>
+              </div>
+            }
+            @if (invitesFailed()) {
+              <p class="form-error" role="alert">Einladungen konnten nicht geladen werden.</p>
+            } @else if (invites().length === 0) {
+              <p>Noch keine Einladungen.</p>
+            } @else {
+              <ul class="rows" aria-label="Einladungen">
+                @for (invite of invites(); track invite.inviteId) {
+                  <li class="row">
+                    <div class="row-main">
+                      <span class="row-title">{{ statusLabel(invite.status) }} · {{ invite.usedCount }} von {{ invite.maxUses }} genutzt</span>
+                      <span class="row-meta">Gültig bis {{ formatDate(invite.expiresAt) }}</span>
+                    </div>
+                    @if (invite.status === 'ACTIVE') {
+                      <button class="danger" type="button" [disabled]="!canMutate()" (click)="revokeInvite(invite)">Widerrufen</button>
+                    }
+                  </li>
+                }
+              </ul>
+            }
+          </section>
+
+          <section class="panel" aria-labelledby="settings-title">
+            <h2 id="settings-title">Einstellungen</h2>
+            <form class="inline-form" #renameForm (submit)="rename($event, renameForm)" aria-label="Haushalt umbenennen" novalidate>
+              <label class="field">
+                <span class="field-label">Name des Haushalts</span>
+                <input name="name" type="text" autocomplete="off" [value]="household.name" [attr.maxlength]="maxHouseholdName" required />
+              </label>
+              <button class="secondary" type="submit" [disabled]="!canMutate()">Umbenennen</button>
+            </form>
+          </section>
+
+          <section class="panel danger-zone" aria-labelledby="delete-title">
+            <h2 id="delete-title">Haushalt löschen</h2>
+            <p>Löscht den Haushalt mit allen Listen, Artikeln, Mitgliedschaften und Einladungen für alle Mitglieder.</p>
+            @if (isConfirming('delete')) {
+              <div class="confirm" role="group" aria-label="Löschen bestätigen">
+                <p>Das kann nicht rückgängig gemacht werden.</p>
+                <div class="confirm-actions">
+                  <button class="danger solid" type="button" [disabled]="!canMutate()" (click)="confirm()">Endgültig löschen</button>
+                  <button class="ghost" type="button" (click)="cancel()">Abbrechen</button>
+                </div>
+              </div>
+            } @else {
+              <div><button class="danger" type="button" [disabled]="!canMutate()" (click)="ask({ kind: 'delete' })">Haushalt löschen</button></div>
+            }
+          </section>
+        } @else {
+          <section class="panel danger-zone" aria-labelledby="leave-title">
+            <h2 id="leave-title">Haushalt verlassen</h2>
+            <p>Du verlierst den Zugriff auf alle Listen dieses Haushalts.</p>
+            @if (isConfirming('leave')) {
+              <div class="confirm" role="group" aria-label="Verlassen bestätigen">
+                <p>Möchtest du den Haushalt wirklich verlassen?</p>
+                <div class="confirm-actions">
+                  <button class="danger solid" type="button" [disabled]="!canMutate()" (click)="confirm()">Jetzt verlassen</button>
+                  <button class="ghost" type="button" (click)="cancel()">Abbrechen</button>
+                </div>
+              </div>
+            } @else {
+              <div><button class="danger" type="button" [disabled]="!canMutate()" (click)="ask({ kind: 'leave' })">Haushalt verlassen</button></div>
+            }
+          </section>
+        }
+      }
+    }
+  }
+</section>

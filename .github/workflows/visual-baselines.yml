@@ -1,0 +1,66 @@
+---
+# Re-records Playwright visual baselines on the CI renderer (ADR 010).
+# Trigger: add the label "update-visual-baselines" to a same-repository PR.
+# The workflow commits the new PNGs to the PR branch and removes the label;
+# a human must review the screenshot diffs in the PR before merging.
+name: Visual baselines
+
+"on":
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: visual-baselines-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  record:
+    name: web / record-visual-baselines
+    if: >-
+      github.event.label.name == 'update-visual-baselines' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: apps/web/.nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Pin npm
+        run: npm install --global npm@10.9.2
+      - name: Install dependencies and Playwright browser
+        working-directory: apps/web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Record visual baselines
+        working-directory: apps/web
+        run: npm run e2e:visual -- --update-snapshots=all
+      - name: Commit changed baselines
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps/web/tests/visual/__screenshots__
+          if git diff --cached --quiet; then
+            echo "Baselines unchanged."
+          else
+            git commit -m "test(web): re-record visual baselines on CI renderer"
+            git push origin "HEAD:${HEAD_REF}"
+          fi
+      - name: Remove trigger label
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --remove-label update-visual-baselines
