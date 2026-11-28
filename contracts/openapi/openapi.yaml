@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Einkaufio API
-  version: 1.0.0
+  version: 2.0.0
   description: |
     Platform-neutral REST API used by the Angular PWA and future native Android client.
     Authenticated endpoints require a Cognito access token. The API is the source of truth
