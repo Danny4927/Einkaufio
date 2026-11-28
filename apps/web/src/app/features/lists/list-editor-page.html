@@ -46,6 +46,9 @@
         </div>
       }
 
+      <!-- Offline, every mutation control is disabled; writes are never queued (D1). -->
+      <fieldset class="mutations" [disabled]="!online()">
+      <legend class="visually-hidden">Artikel bearbeiten</legend>
       <form class="add-form" #addForm (submit)="add($event, addForm)" aria-label="Artikel hinzufügen" novalidate>
         <label class="field name">
           <span class="field-label">Artikel</span>
@@ -130,6 +133,7 @@
           }
         </ul>
       }
+      </fieldset>
     }
   }
 </section>

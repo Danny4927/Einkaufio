@@ -1,10 +1,12 @@
 <div class="page-shell">
   <nav class="topbar" aria-label="Hauptnavigation">
-    <a class="brand" [routerLink]="auth.isAuthenticated() ? '/listen' : '/'" aria-label="Einkaufio Startseite"><span class="brand-mark" aria-hidden="true">e</span><span>Einkaufio</span></a>
+    <a class="brand" [routerLink]="auth.isAuthenticated() ? '/listen' : '/'" ><span class="brand-mark" aria-hidden="true">e</span><span>Einkaufio</span><span class="visually-hidden"> – Startseite</span></a>
     <div class="topbar-actions">
       @switch (auth.status()) {
         @case ('signed-in') {
           <a class="ghost" routerLink="/listen">Meine Listen</a>
+          <a class="ghost" routerLink="/haushalte">Haushalte</a>
+          <a class="ghost" routerLink="/konto">Konto</a>
           <button class="secondary" type="button" (click)="signOut()">Abmelden</button>
         }
         @case ('pending') {
@@ -16,8 +18,14 @@
       }
     </div>
   </nav>
+  @if (!online()) {
+    <div class="offline-banner" role="status">Du bist offline. Du siehst zuletzt geladene Daten; Änderungen sind erst wieder online möglich.</div>
+  }
   <main>
     <router-outlet />
   </main>
-  <footer>Ein guter Einkauf beginnt gemeinsam.</footer>
+  <footer>
+    <p>Ein guter Einkauf beginnt gemeinsam.</p>
+    <nav aria-label="Rechtliches"><a routerLink="/datenschutz">Datenschutz</a><a routerLink="/impressum">Impressum</a></nav>
+  </footer>
 </div>

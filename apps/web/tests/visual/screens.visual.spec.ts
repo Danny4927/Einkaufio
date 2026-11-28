@@ -24,7 +24,8 @@ test.describe('visual baselines', () => {
     backend.api.seedList('WG-Küche', [], 'HOUSEHOLD');
     backend.api.seedList('Grillabend am Samstag');
     await signIn(page);
-    await expect(page.getByRole('list', { name: 'Einkaufslisten' }).getByRole('link')).toHaveCount(3);
+    await expect(page.getByRole('list', { name: 'Persönliche Listen' }).getByRole('link')).toHaveCount(2);
+    await expect(page.getByRole('list', { name: 'Haushaltslisten' }).getByRole('link')).toHaveCount(1);
     await stabilize(page);
     await expect(page).toHaveScreenshot('overview-populated.png', { fullPage: true });
   });
@@ -68,5 +69,58 @@ test.describe('visual baselines', () => {
     await expect(page.getByRole('heading', { name: 'Liste konnte nicht geladen werden' })).toBeVisible();
     await stabilize(page);
     await expect(page).toHaveScreenshot('editor-error.png', { fullPage: true });
+  });
+
+  test('household list', async ({ page, backend }) => {
+    backend.api.seedHousehold('WG Gartenstraße', 'OWNER', ['e2e-user-ben']);
+    backend.api.seedHousehold('Familie Berg', 'MEMBER');
+    await signIn(page, '/haushalte');
+    await expect(page.getByRole('list', { name: 'Deine Haushalte' }).getByRole('link')).toHaveCount(2);
+    await stabilize(page);
+    await expect(page).toHaveScreenshot('households.png', { fullPage: true });
+  });
+
+  test('household detail for the owner', async ({ page, backend }) => {
+    const id = backend.api.seedHousehold('WG Gartenstraße', 'OWNER', ['e2e-user-ben', 'e2e-user-cem']);
+    backend.api.seedInvite(id);
+    backend.api.seedInvite(id, 'REVOKED');
+    await signIn(page, `/haushalte/${id}`);
+    await expect(page.getByRole('list', { name: 'Einladungen' }).getByRole('listitem')).toHaveCount(2);
+    await stabilize(page);
+    await expect(page).toHaveScreenshot('household-owner.png', { fullPage: true });
+  });
+
+  test('invitation confirmation', async ({ page, backend }) => {
+    const token = backend.api.seedInvite(backend.api.seedHousehold('WG Gartenstraße', 'MEMBER'));
+    backend.api.households.forEach((household) => (household.members = household.members.filter((m) => m.role === 'OWNER')));
+    await page.goto(`/invite#token=${token}`);
+    await page.getByRole('button', { name: 'Anmelden und fortfahren' }).click();
+    await expect(page.getByRole('button', { name: 'Einladung annehmen' })).toBeVisible();
+    await stabilize(page);
+    await expect(page).toHaveScreenshot('invite-accept.png', { fullPage: true });
+  });
+
+  test('account page', async ({ page }) => {
+    await signIn(page, '/konto');
+    await expect(page.getByRole('heading', { name: 'Konto und Daten' })).toBeVisible();
+    await stabilize(page);
+    await expect(page).toHaveScreenshot('account.png', { fullPage: true });
+  });
+
+  test('privacy notice', async ({ page }) => {
+    await page.goto('/datenschutz');
+    await expect(page.getByRole('heading', { name: 'Datenschutzerklärung' })).toBeVisible();
+    await stabilize(page);
+    await expect(page).toHaveScreenshot('privacy.png', { fullPage: true });
+  });
+
+  test('offline overview', async ({ page, backend, context }) => {
+    backend.api.seedList('Wocheneinkauf', ['Milch']);
+    await signIn(page);
+    await expect(page.getByRole('list', { name: 'Persönliche Listen' })).toBeVisible();
+    await context.setOffline(true);
+    await expect(page.getByText('Du bist offline.')).toBeVisible();
+    await stabilize(page);
+    await expect(page).toHaveScreenshot('overview-offline.png', { fullPage: true });
   });
 });

@@ -46,10 +46,31 @@ and must serve it with a short cache lifetime. The Cognito app client needs
 Sign-in uses the authorization code flow with PKCE (`angular-auth-oidc-client`). Tokens live in
 sessionStorage only and are attached solely to `${apiBaseUrl}/api/` requests.
 
+## Households, invitations, account
+
+Invitation links have the form `/invite#token=…`. `captureInviteFragment` runs before Angular
+starts, removes the fragment from the address bar and history entry and keeps the token in
+sessionStorage (never query string or localStorage) until it is accepted or discarded. The
+invitation link of a newly created invite is shown once and never stored. `/konto` offers the
+GDPR export download and account deletion; `/datenschutz` and `/impressum` contain operator
+placeholders marked TODO.
+
+## PWA and offline
+
+Production builds register `ngsw-worker.js` (`ngsw-config.json`): the app shell is prefetched,
+and GET reads of `/api/lists`, `/api/lists/*/sync` and `/api/households` use a freshness strategy
+(network first, cache after 5 s, max. 1 day). Note: ngsw URL patterns are unanchored substring
+matches, so sub-resources of these GET routes are cached too; writes, `config.json`, IdP/auth
+routes and `/api/me` never are. Cached reads are deleted on sign-out. While offline a banner
+is shown, mutation controls are disabled and writes fail immediately (never queued).
+
 ## Layout
 
-- `src/app/core`: runtime config, auth (service, guard, interceptor), typed API client, polling.
-- `src/app/features/home|auth|lists`: signed-out page, OIDC callback, list overview and editor.
+- `src/app/core`: runtime config, auth (service, guard, interceptor), typed API clients, polling,
+  invitation fragment capture, network status/offline write guard, service-worker cache purge.
+- `src/app/features/home|auth|lists|households|invite|account|legal`: signed-out page, OIDC
+  callback, lists, households, invitation acceptance, account/GDPR and legal pages.
+- `tests/e2e/accessibility.spec.ts`: axe-core WCAG 2.1 A/AA and keyboard checks (D6).
 - `tests/support`: mocked Cognito IdP (signs RS256 ID tokens, verifies PKCE) and in-memory API;
   every E2E test runs against them and requests to any other host are aborted.
 

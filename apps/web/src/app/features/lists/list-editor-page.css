@@ -31,7 +31,7 @@
 .item-text { display: grid; gap: 2px; min-width: 0; }
 .item-name { color: #2e3c32; font-size: .98rem; overflow-wrap: anywhere; }
 .item-note { color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
-.item.checked .item-name { color: #9ba49a; text-decoration: line-through; }
+.item.checked .item-name { color: #6b756a; text-decoration: line-through; }
 .amount { color: #7d887c; font-size: .85rem; white-space: nowrap; }
 .item-actions { display: flex; gap: 2px; margin-left: auto; }
 .icon { display: grid; width: 40px; height: 40px; place-items: center; border: 0; border-radius: 10px; background: transparent; color: var(--ink-soft); font: inherit; font-size: 1rem; cursor: pointer; }
@@ -54,3 +54,4 @@
   .check { flex-basis: 100%; }
   .amount { margin-left: 34px; }
 }
+fieldset.mutations { display: contents; }

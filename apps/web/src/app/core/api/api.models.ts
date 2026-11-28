@@ -72,3 +72,49 @@ export const ITEM_NAME_MAX_LENGTH = 120;
 export const ITEM_QUANTITY_MAX_LENGTH = 40;
 export const ITEM_UNIT_MAX_LENGTH = 40;
 export const ITEM_NOTE_MAX_LENGTH = 500;
+
+export type HouseholdRole = 'OWNER' | 'MEMBER';
+
+export interface HouseholdSummary {
+  readonly id: string;
+  readonly name: string;
+  /** The caller's role. */
+  readonly role: HouseholdRole;
+  readonly version: number;
+}
+
+export interface HouseholdMember {
+  readonly userId: string;
+  readonly role: HouseholdRole;
+}
+
+export interface Household extends HouseholdSummary {
+  readonly members: readonly HouseholdMember[];
+}
+
+export type InviteStatus = 'ACTIVE' | 'REVOKED' | 'EXPIRED' | 'USED_UP';
+
+export interface Invite {
+  readonly inviteId: string;
+  readonly createdBy: string;
+  readonly expiresAt: string;
+  readonly maxUses: number;
+  readonly usedCount: number;
+  readonly status: InviteStatus;
+}
+
+/** Returned once on creation; `token` and `inviteUrl` are secrets and must never be stored or logged. */
+export interface CreatedInvite {
+  readonly inviteId: string;
+  readonly token: string;
+  readonly inviteUrl: string;
+  readonly expiresAt: string;
+  readonly maxUses: number;
+}
+
+export interface CreateInviteOptions {
+  readonly maxUses?: number;
+  readonly expiresInDays?: number;
+}
+
+export const HOUSEHOLD_NAME_MAX_LENGTH = 80;

@@ -1,0 +1,47 @@
+<section class="invite" aria-labelledby="invite-title">
+  <div class="invite-card">
+    <p class="eyebrow">EINLADUNG</p>
+    @switch (state()) {
+      @case ('checking') {
+        <h1 id="invite-title">Einladung wird geprüft …</h1>
+      }
+      @case ('missing') {
+        <h1 id="invite-title">Kein Einladungslink</h1>
+        <p>Öffne den vollständigen Link, den du erhalten hast. Er ist nur einmal in diesem Tab gültig gespeichert.</p>
+        <a class="secondary" routerLink="/">Zur Startseite</a>
+      }
+      @case ('sign-in') {
+        <h1 id="invite-title">Du wurdest in einen Haushalt eingeladen</h1>
+        <p>Melde dich an, um die Einladung anzunehmen. Danach kommst du hierher zurück.</p>
+        <div class="actions">
+          <button class="primary" type="button" (click)="signIn()">Anmelden und fortfahren</button>
+          <button class="ghost" type="button" (click)="decline()">Verwerfen</button>
+        </div>
+      }
+      @case ('unavailable') {
+        <h1 id="invite-title">Einladung nicht mehr gültig</h1>
+        <p role="alert">Dieser Link ist abgelaufen, widerrufen, aufgebraucht oder ungültig. Bitte frage nach einem neuen Link.</p>
+        <a class="secondary" routerLink="/haushalte">Zu deinen Haushalten</a>
+      }
+      @case ('already-member') {
+        <h1 id="invite-title">Du bist schon dabei</h1>
+        <p role="status">Du bist bereits Mitglied dieses Haushalts.</p>
+        <a class="secondary" routerLink="/haushalte">Zu deinen Haushalten</a>
+      }
+      @default {
+        <h1 id="invite-title">Einladung annehmen</h1>
+        <p>Wenn du annimmst, wirst du Mitglied des Haushalts und siehst seine gemeinsamen Listen.</p>
+        @if (failure(); as message) {
+          <p class="form-error" role="alert">{{ message }}</p>
+        }
+        @if (!online()) {
+          <p class="form-error" role="status">Du bist offline. Die Einladung kann erst online angenommen werden.</p>
+        }
+        <div class="actions">
+          <button class="primary" type="button" [disabled]="state() === 'accepting' || !online()" (click)="accept()">{{ state() === 'accepting' ? 'Wird angenommen …' : 'Einladung annehmen' }}</button>
+          <button class="ghost" type="button" [disabled]="state() === 'accepting'" (click)="decline()">Ablehnen</button>
+        </div>
+      }
+    }
+  </div>
+</section>

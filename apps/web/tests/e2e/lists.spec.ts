@@ -4,7 +4,7 @@ test.describe('list overview', () => {
   test('creates the first list from the empty state and opens it', async ({ page, backend }) => {
     await signIn(page);
     await expect(page.getByRole('heading', { name: 'Noch keine Listen' })).toBeVisible();
-    await page.getByRole('textbox', { name: 'Neue Liste' }).fill('Grillabend');
+    await page.getByRole('textbox', { name: 'Neue persönliche Liste' }).fill('Grillabend');
     await page.getByRole('button', { name: 'Anlegen' }).click();
     await expect(page.getByRole('heading', { name: 'Grillabend' })).toBeVisible();
     await expect(page).toHaveURL(/\/listen\/[0-9a-f-]{36}$/);
@@ -24,10 +24,12 @@ test.describe('list overview', () => {
     backend.api.seedList('Wocheneinkauf', ['Milch']);
     backend.api.seedList('WG-Küche', [], 'HOUSEHOLD');
     await signIn(page);
-    const lists = page.getByRole('list', { name: 'Einkaufslisten' });
-    await expect(lists.getByRole('link')).toHaveCount(2);
-    await expect(lists.getByRole('link', { name: /WG-Küche/ })).toContainText('Haushalt');
-    await lists.getByRole('link', { name: /Wocheneinkauf/ }).click();
+    const personal = page.getByRole('list', { name: 'Persönliche Listen' });
+    const household = page.getByRole('list', { name: 'Haushaltslisten' });
+    await expect(personal.getByRole('link')).toHaveCount(1);
+    await expect(household.getByRole('link')).toHaveCount(1);
+    await expect(household.getByRole('link', { name: /WG-Küche/ })).toContainText('Haushalt');
+    await personal.getByRole('link', { name: /Wocheneinkauf/ }).click();
     await expect(page.getByRole('heading', { name: 'Wocheneinkauf' })).toBeVisible();
   });
 

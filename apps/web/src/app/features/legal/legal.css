@@ -1,0 +1,8 @@
+:host { display: block; }
+.legal { display: grid; gap: 16px; max-width: 760px; padding: 40px 0 64px; line-height: 1.6; }
+.legal h1 { margin: 0; font-size: clamp(2rem, 5vw, 2.6rem); letter-spacing: -.05em; line-height: 1.15; }
+.legal h2 { margin: 16px 0 0; font-size: 1.15rem; }
+.legal p, .legal li { margin: 0; color: var(--ink-soft); }
+.legal ul { margin: 0; padding-left: 20px; }
+.todo { padding: 12px 14px; border: 1px dashed #c98a3d; border-radius: 12px; background: #fdf6ec; color: #6b4a1f; }
+.legal a { color: var(--accent); font-weight: 650; }

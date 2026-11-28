@@ -1,0 +1,50 @@
+<section class="account" aria-labelledby="account-title">
+  <header>
+    <p class="eyebrow">DEIN KONTO</p>
+    <h1 id="account-title">Konto und Daten</h1>
+    <p class="lead">Hier kannst du deine Daten herunterladen oder dein Konto löschen. Mehr dazu in der <a routerLink="/datenschutz">Datenschutzerklärung</a>.</p>
+  </header>
+
+  <section class="panel" aria-labelledby="export-title">
+    <h2 id="export-title">Daten exportieren</h2>
+    <p>Lädt eine JSON-Datei mit deinem Profil, deinen Haushaltsmitgliedschaften und allen Listen herunter, auf die du Zugriff hast.</p>
+    <div><button class="secondary" type="button" [disabled]="exporting() || !online()" (click)="exportData()">{{ exporting() ? 'Export wird erstellt …' : 'Daten herunterladen' }}</button></div>
+    @if (exportError(); as message) {
+      <p class="form-error" role="alert">{{ message }}</p>
+    }
+    @if (exportDone()) {
+      <p class="success" role="status">Der Export wurde heruntergeladen.</p>
+    }
+  </section>
+
+  <section class="panel danger-zone" aria-labelledby="delete-account-title">
+    <h2 id="delete-account-title">Konto löschen</h2>
+    <p>Löscht dein Profil, deine persönlichen Listen, deine Mitgliedschaften, deine Einladungen und Haushalte, in denen du allein bist. Artikel, die du in Haushaltslisten angelegt hast, bleiben dem Haushalt erhalten.</p>
+    @switch (deleteState()) {
+      @case ('idle') {
+        <div><button class="danger" type="button" [disabled]="!online()" (click)="askDelete()">Konto löschen</button></div>
+      }
+      @case ('must-transfer') {
+        <div class="confirm" role="alert">
+          <p>Du besitzt einen Haushalt mit weiteren Mitgliedern. Übertrage ihn zuerst an ein anderes Mitglied oder lösche ihn. Es wurde nichts gelöscht.</p>
+          <div class="actions">
+            <a class="secondary" routerLink="/haushalte">Zu deinen Haushalten</a>
+            <button class="ghost" type="button" (click)="cancelDelete()">Schließen</button>
+          </div>
+        </div>
+      }
+      @default {
+        <div class="confirm" role="group" aria-label="Kontolöschung bestätigen">
+          <p>Das kann nicht rückgängig gemacht werden. Danach wirst du abgemeldet.</p>
+          @if (deleteState() === 'failed') {
+            <p class="form-error" role="alert">Das Konto konnte nicht gelöscht werden. Bitte versuche es erneut.</p>
+          }
+          <div class="actions">
+            <button class="danger solid" type="button" [disabled]="deleteState() === 'deleting' || !online()" (click)="deleteAccount()">{{ deleteState() === 'deleting' ? 'Wird gelöscht …' : 'Konto endgültig löschen' }}</button>
+            <button class="ghost" type="button" [disabled]="deleteState() === 'deleting'" (click)="cancelDelete()">Abbrechen</button>
+          </div>
+        </div>
+      }
+    }
+  </section>
+</section>

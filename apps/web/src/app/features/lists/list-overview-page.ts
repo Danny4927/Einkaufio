@@ -1,8 +1,9 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { ApiError, toApiError } from '../../core/api/api-error';
 import { LIST_NAME_MAX_LENGTH, ListType, ShoppingListSummary } from '../../core/api/api.models';
 import { ListsApiService } from '../../core/api/lists-api.service';
+import { NetworkStatusService } from '../../core/network/network-status.service';
 
 type OverviewState = 'loading' | 'ready' | 'error';
 
@@ -21,7 +22,10 @@ export class ListOverviewPage {
 
   protected readonly maxNameLength = LIST_NAME_MAX_LENGTH;
   protected readonly state = signal<OverviewState>('loading');
+  protected readonly online = inject(NetworkStatusService).online;
   protected readonly lists = signal<readonly ShoppingListSummary[]>([]);
+  protected readonly personalLists = computed(() => this.lists().filter((list) => list.type === 'PERSONAL'));
+  protected readonly householdLists = computed(() => this.lists().filter((list) => list.type === 'HOUSEHOLD'));
   protected readonly nextCursor = signal<string | null>(null);
   protected readonly loadingMore = signal(false);
   protected readonly loadMoreFailed = signal(false);
@@ -97,6 +101,8 @@ function createFailureText(error: ApiError): string {
       return 'Der Name ist ungültig.';
     case 'rate-limited':
       return 'Zu viele Anfragen. Bitte warte einen Moment.';
+    case 'network':
+      return 'Keine Verbindung. Änderungen sind offline nicht möglich.';
     default:
       return 'Die Liste konnte nicht angelegt werden. Bitte versuche es erneut.';
   }

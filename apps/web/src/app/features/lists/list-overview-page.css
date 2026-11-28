@@ -25,3 +25,7 @@
   .overview { padding-top: 28px; }
   .create-form { grid-template-columns: 1fr; }
 }
+.list-section { display: grid; gap: 12px; }
+.list-section h2 { margin: 0; font-size: 1.15rem; letter-spacing: -.02em; }
+.list-section .status { margin: 0; }
+.list-section .status a { color: var(--accent); font-weight: 650; }

@@ -5,6 +5,8 @@ import { Router } from '@angular/router';
 import { OidcSecurityService } from 'angular-auth-oidc-client';
 import { firstValueFrom, Observable } from 'rxjs';
 import { RUNTIME_CONFIG } from '../config/runtime-config';
+import { clearPendingInvite } from '../invite/pending-invite';
+import { purgeCachedApiReads } from '../pwa/data-cache';
 import { DEFAULT_SIGNED_IN_URL, isSafeReturnUrl } from './return-url';
 
 /** `failed`: the IdP callback could not be completed (invalid state, token error, IdP down). */
@@ -72,7 +74,9 @@ export class AuthService {
   async signOut(): Promise<void> {
     this.oidc.logoffLocal();
     this.storage()?.removeItem(RETURN_URL_KEY);
+    clearPendingInvite(this.document);
     this.statusState.set('signed-out');
+    await purgeCachedApiReads(this.document.defaultView);
     if (this.config.logoutUrl === null) {
       await this.router.navigateByUrl('/');
       return;
@@ -89,6 +93,7 @@ export class AuthService {
     }
     this.oidc.logoffLocal();
     this.statusState.set('signed-out');
+    void purgeCachedApiReads(this.document.defaultView);
     void this.router.navigate(['/'], { queryParams: { sitzung: 'abgelaufen' } });
   }
 

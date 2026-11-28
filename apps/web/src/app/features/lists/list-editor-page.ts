@@ -9,6 +9,7 @@ import {
 } from '../../core/api/api.models';
 import { VisiblePoller } from '../../core/sync/visible-poller';
 import { isLocalItem, ItemDetailsInput, normalizeItemDetails } from './item-ops';
+import { NetworkStatusService } from '../../core/network/network-status.service';
 import { ListEditorStore } from './list-editor.store';
 
 const INVALID_ITEM_TEXT = `Bitte gib einen Artikel mit 1 bis ${ITEM_NAME_MAX_LENGTH} Zeichen ein.`;
@@ -26,6 +27,7 @@ export class ListEditorPage {
   readonly listId = input.required<string>();
 
   protected readonly store = inject(ListEditorStore);
+  protected readonly online = inject(NetworkStatusService).online;
   protected readonly limits = {
     name: ITEM_NAME_MAX_LENGTH,
     quantity: ITEM_QUANTITY_MAX_LENGTH,

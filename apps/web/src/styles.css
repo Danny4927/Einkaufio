@@ -26,7 +26,7 @@ html { min-width: 320px; scroll-behavior: smooth; }
 body { min-width: 320px; min-height: 100vh; margin: 0; background: var(--page); }
 a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid #9abc52; outline-offset: 3px; }
 
-.eyebrow { margin: 0 0 12px; color: #627b36; font-size: .72rem; font-weight: 800; letter-spacing: .16em; }
+.eyebrow { margin: 0 0 12px; color: #4f6529; font-size: .72rem; font-weight: 800; letter-spacing: .16em; }
 
 .primary, .secondary, .ghost, .danger {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -57,8 +57,8 @@ button:disabled { cursor: default; opacity: .55; }
 .state-card p:last-child { margin-bottom: 0; }
 .state-card.error { border-color: #f0cfc6; background: var(--danger-bg); }
 
-.badge { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; background: #e7edda; color: #4d6338; font-size: .72rem; font-weight: 750; }
-.badge.household { background: #f5e4ce; color: #8a6036; }
+.badge { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; background: #e7edda; color: #3e5229; font-size: .72rem; font-weight: 750; }
+.badge.household { background: #f5e4ce; color: #6f4a26; }
 
 .form-error { margin: 0; color: var(--danger); font-size: .85rem; }
 .status { color: var(--muted); }

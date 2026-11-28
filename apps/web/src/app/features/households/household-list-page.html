@@ -1,0 +1,51 @@
+<section class="page" aria-labelledby="households-title">
+  <header>
+    <p class="eyebrow">GEMEINSAM EINKAUFEN</p>
+    <h1 id="households-title">Haushalte</h1>
+    <p class="lead">Teile Listen mit den Menschen, mit denen du zusammen einkaufst.</p>
+  </header>
+
+  <form class="inline-form" #createForm (submit)="create($event, createForm)" aria-label="Neuen Haushalt anlegen" novalidate>
+    <label class="field">
+      <span class="field-label">Neuer Haushalt</span>
+      <input name="name" type="text" autocomplete="off" placeholder="z. B. WG Gartenstraße" [attr.maxlength]="maxNameLength" required [attr.aria-invalid]="createError() !== null" [attr.aria-describedby]="createError() ? 'household-create-error' : null" />
+    </label>
+    <button class="primary" type="submit" [disabled]="creating() || !online()">{{ creating() ? 'Wird angelegt …' : 'Anlegen' }}</button>
+    @if (createError(); as message) {
+      <p class="form-error" id="household-create-error" role="alert">{{ message }}</p>
+    }
+  </form>
+
+  @switch (state()) {
+    @case ('loading') {
+      <p class="status" role="status">Haushalte werden geladen …</p>
+    }
+    @case ('error') {
+      <div class="state-card error" role="alert">
+        <h2>Haushalte konnten nicht geladen werden</h2>
+        <p>Bitte prüfe deine Verbindung und versuche es erneut.</p>
+        <button class="secondary" type="button" (click)="load()">Erneut versuchen</button>
+      </div>
+    }
+    @case ('ready') {
+      @if (households().length === 0) {
+        <div class="state-card empty">
+          <h2>Noch kein Haushalt</h2>
+          <p>Lege einen Haushalt an oder öffne eine Einladung, die du erhalten hast.</p>
+        </div>
+      } @else {
+        <ul class="card-grid" aria-label="Deine Haushalte">
+          @for (household of households(); track household.id) {
+            <li>
+              <a class="card-link" [routerLink]="['/haushalte', household.id]">
+                <span class="card-title">{{ household.name }}</span>
+                <span class="badge" [class.household]="household.role === 'OWNER'">{{ roleLabel(household.role) }}</span>
+                <span class="chevron" aria-hidden="true">→</span>
+              </a>
+            </li>
+          }
+        </ul>
+      }
+    }
+  }
+</section>
