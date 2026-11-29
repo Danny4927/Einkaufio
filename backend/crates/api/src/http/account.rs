@@ -105,12 +105,13 @@ impl AccountExportResponse {
     }
 }
 
-/// `DELETE /api/me`: deletes the caller's application data (ADR 018 policy).
+/// `DELETE /api/me`: deletes the caller's application data (ADR 018 policy) and then the
+/// caller's sign-in identity (ADR 024).
 pub(super) async fn delete_account<R: Repositories>(
     State(state): State<ApiState<R>>,
     actor: VerifiedActor,
 ) -> Result<StatusCode, ApiError> {
-    DeleteAccount::new(state.repositories.as_ref())
+    DeleteAccount::new(state.repositories.as_ref(), state.identity.as_ref())
         .execute(principal(&actor))
         .await?;
     Ok(StatusCode::NO_CONTENT)
@@ -141,7 +142,8 @@ impl From<AccountDataError> for ApiError {
             }
             AccountDataError::OwnerMustTransferOwnership => Self::OwnerMustTransferOwnership,
             AccountDataError::Conflict => Self::Conflict,
-            AccountDataError::PersistenceUnavailable => Self::Unavailable,
+            AccountDataError::PersistenceUnavailable
+            | AccountDataError::IdentityProviderUnavailable => Self::Unavailable,
         }
     }
 }

@@ -69,11 +69,7 @@ export class AuthService {
 
   /** Clears local tokens and, when configured, ends the Cognito hosted-UI session too. */
   async signOut(): Promise<void> {
-    this.oidc.logoffLocal();
-    this.storage()?.removeItem(RETURN_URL_KEY);
-    clearPendingInvite(this.document);
-    this.statusState.set('signed-out');
-    await releaseCachedApiReads(this.window());
+    await this.endLocalSession();
     if (this.config.logoutUrl === null) {
       await this.router.navigateByUrl('/');
       return;
@@ -81,6 +77,15 @@ export class AuthService {
     const origin = this.document.location.origin;
     const params = new URLSearchParams({ client_id: this.config.clientId, logout_uri: `${origin}/` });
     this.redirect(`${this.config.logoutUrl}?${params.toString()}`);
+  }
+
+  /**
+   * Ends the session in this browser only and returns home, without the hosted-UI `/logout`
+   * round trip. Used after account deletion, when the Cognito user no longer exists (ADR 024).
+   */
+  async signOutLocally(): Promise<void> {
+    await this.endLocalSession();
+    await this.router.navigateByUrl('/');
   }
 
   /** Called when the API rejects the token: drop the local session and ask to sign in again. */
@@ -160,6 +165,15 @@ export class AuthService {
       // No readable ID token: claimCachedApiReads purges without recording an owner.
     }
     await claimCachedApiReads(this.window(), subject);
+  }
+
+  /** Drops tokens, the return URL, a pending invitation and the cached API reads. */
+  private async endLocalSession(): Promise<void> {
+    this.oidc.logoffLocal();
+    this.storage()?.removeItem(RETURN_URL_KEY);
+    clearPendingInvite(this.document);
+    this.statusState.set('signed-out');
+    await releaseCachedApiReads(this.window());
   }
 
   private window(): Window | null {

@@ -18,11 +18,13 @@ fmt:
 	cargo fmt --manifest-path backend/Cargo.toml --all -- --check
 lint:
 	cargo clippy --manifest-path backend/Cargo.toml --workspace --all-targets -- -D warnings
-	cargo clippy --manifest-path backend/Cargo.toml -p einkaufio-adapters --all-targets --features dynamodb,test-support -- -D warnings
+	cargo clippy --manifest-path backend/Cargo.toml -p einkaufio-adapters --all-targets --features dynamodb,cognito,test-support -- -D warnings
 	cargo clippy --manifest-path backend/Cargo.toml -p einkaufio-api --all-targets --features lambda -- -D warnings
 test: test-workspace
+# The Cognito adapter's tests use a fake HTTP connector, so they need no AWS access (ADR 024).
 test-workspace:
 	cargo test --manifest-path backend/Cargo.toml --workspace
+	cargo test --manifest-path backend/Cargo.toml -p einkaufio-adapters --features cognito --lib cognito
 test-domain:
 	cargo test --manifest-path backend/Cargo.toml -p einkaufio-domain
 test-application:

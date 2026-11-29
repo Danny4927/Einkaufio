@@ -9,12 +9,12 @@ import { AccountPage } from './account-page';
 
 describe('AccountPage', () => {
   let api: { exportData: ReturnType<typeof vi.fn>; deleteAccount: ReturnType<typeof vi.fn> };
-  let auth: { signOut: ReturnType<typeof vi.fn> };
+  let auth: { signOut: ReturnType<typeof vi.fn>; signOutLocally: ReturnType<typeof vi.fn> };
   let fixture: ComponentFixture<AccountPage>;
 
   async function render() {
     api = { exportData: vi.fn(async () => new Blob(['{}'])), deleteAccount: vi.fn(async () => undefined) };
-    auth = { signOut: vi.fn(async () => undefined) };
+    auth = { signOut: vi.fn(async () => undefined), signOutLocally: vi.fn(async () => undefined) };
     TestBed.configureTestingModule({
       imports: [AccountPage],
       providers: [
@@ -53,13 +53,27 @@ describe('AccountPage', () => {
     expect(text()).toContain('Der Export konnte nicht erstellt werden');
   });
 
-  it('deletes the account after confirmation and signs out', async () => {
+  it('deletes the account after confirmation and signs out locally', async () => {
     await render();
     await click('Konto löschen');
     expect(api.deleteAccount).not.toHaveBeenCalled();
     await click('Konto endgültig löschen');
     expect(api.deleteAccount).toHaveBeenCalled();
-    expect(auth.signOut).toHaveBeenCalled();
+    // The Cognito user is deleted by the API; no hosted-UI logout round trip (ADR 024).
+    expect(auth.signOutLocally).toHaveBeenCalled();
+    expect(auth.signOut).not.toHaveBeenCalled();
+  });
+
+  it('keeps the session when the deletion fails so it can be retried', async () => {
+    await render();
+    api.deleteAccount.mockRejectedValueOnce(new ApiError('unavailable', 503));
+    await click('Konto löschen');
+    await click('Konto endgültig löschen');
+    expect(text()).toContain('Das Konto konnte nicht gelöscht werden');
+    expect(auth.signOutLocally).not.toHaveBeenCalled();
+    await click('Konto endgültig löschen');
+    expect(api.deleteAccount).toHaveBeenCalledTimes(2);
+    expect(auth.signOutLocally).toHaveBeenCalled();
   });
 
   it('explains that owned shared households must be transferred first', async () => {
@@ -68,6 +82,6 @@ describe('AccountPage', () => {
     await click('Konto löschen');
     await click('Konto endgültig löschen');
     expect(text()).toContain('Übertrage ihn zuerst');
-    expect(auth.signOut).not.toHaveBeenCalled();
+    expect(auth.signOutLocally).not.toHaveBeenCalled();
   });
 });

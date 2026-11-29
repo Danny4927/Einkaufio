@@ -25,5 +25,6 @@
 | [021](021-lambda-entry-point-and-composition-root.md) | Lambda entry point, fail-closed startup configuration, API-owned exact-origin CORS | Accepted |
 | [022](022-ci-cd-oidc-roles-and-release-promotion.md) | CI/CD: GitHub OIDC plan/deploy roles, reviewed prod plans, release promotion, CI gates | Accepted |
 | [023](023-service-worker-cache-ownership.md) | Service-worker cache ownership on shared devices (owner digest, purge on mismatch/sign-in/sign-out) | Accepted |
+| [024](024-server-side-identity-deletion.md) | Server-side Cognito user deletion as the last step of account deletion (`AdminDeleteUser`, object-safe identity port) | Accepted |
 
 ADRs record decisions and their trade-offs. Change accepted decisions through a superseding ADR rather than silently changing the architecture.

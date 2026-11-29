@@ -96,6 +96,9 @@ pub struct RuntimeConfig {
     pub aws_region: String,
     pub aws_credentials: AwsCredentials,
     pub table_name: String,
+    /// The user pool the access tokens come from; account deletion removes the caller's user
+    /// from it (ADR 024). Consistent with `cognito` (same region prefix).
+    pub cognito_user_pool_id: String,
     pub cognito: CognitoConfig,
     pub cors_origins: AllowedOrigins,
     pub invitation_base_url: InvitationBaseUrl,
@@ -128,7 +131,7 @@ impl RuntimeConfig {
 
         // Report a missing Cognito variable by name; `CognitoConfig` then checks consistency
         // (the pool id's region prefix must equal the function's region).
-        required(COGNITO_USER_POOL_ID_ENV)?;
+        let cognito_user_pool_id = required(COGNITO_USER_POOL_ID_ENV)?;
         required(COGNITO_APP_CLIENT_ID_ENV)?;
         let cognito = CognitoConfig::from_lookup(read)
             .map_err(|_| ConfigError::Invalid(COGNITO_USER_POOL_ID_ENV))?;
@@ -159,6 +162,7 @@ impl RuntimeConfig {
             aws_region,
             aws_credentials,
             table_name,
+            cognito_user_pool_id,
             cognito,
             cors_origins,
             invitation_base_url,
@@ -238,6 +242,7 @@ mod tests {
         let config = load(&valid()).unwrap();
         assert_eq!(config.aws_region, "eu-central-1");
         assert_eq!(config.table_name, "einkaufio-dev-main");
+        assert_eq!(config.cognito_user_pool_id, "eu-central-1_AbCdEf123");
         assert_eq!(
             config.cognito.issuer,
             "https://cognito-idp.eu-central-1.amazonaws.com/eu-central-1_AbCdEf123"

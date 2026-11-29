@@ -23,6 +23,16 @@ variable "cognito_user_pool_id" {
   type        = string
 }
 
+variable "cognito_user_pool_arn" {
+  description = "ARN of the same user pool; the execution role may delete users only there (cognito-idp:AdminDeleteUser, ADR 024)."
+  type        = string
+
+  validation {
+    condition     = can(regex("^arn:aws[a-z-]*:cognito-idp:[a-z0-9-]+:[0-9]{12}:userpool/[a-z0-9-]+_[A-Za-z0-9]+$", var.cognito_user_pool_arn))
+    error_message = "cognito_user_pool_arn must be the ARN of one user pool (no wildcard)."
+  }
+}
+
 variable "cognito_app_client_id" {
   description = "Public Cognito app client ID whose access tokens the API accepts (COGNITO_APP_CLIENT_ID)."
   type        = string

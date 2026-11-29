@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request};
 use einkaufio_adapters::in_memory::InMemoryRepository;
+use einkaufio_adapters::in_memory_identity::InMemoryIdentityProvider;
 use einkaufio_adapters::repository_contracts::provision_household;
 use einkaufio_adapters::token_bucket::TokenBucketRateLimiter;
 use einkaufio_application::{
@@ -68,17 +69,20 @@ async fn inject_header_actor(mut request: axum::extract::Request, next: Next) ->
 struct Harness {
     app: Router,
     repository: Arc<InMemoryRepository>,
+    identity: Arc<InMemoryIdentityProvider>,
 }
 
 fn harness_with_limiter(limiter: TokenBucketRateLimiter) -> Harness {
     let repository = Arc::new(InMemoryRepository::new());
+    let identity = Arc::new(InMemoryIdentityProvider::new());
     let state = ApiState::new(
         repository.clone(),
         Arc::new(Sequence::default()),
         Arc::new(Sequence::default()),
         Arc::new(limiter),
         test_household_services(),
-    );
+    )
+    .with_identity_provider(identity.clone());
     let protected = protected_routes::<InMemoryRepository>()
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
@@ -88,6 +92,7 @@ fn harness_with_limiter(limiter: TokenBucketRateLimiter) -> Harness {
     Harness {
         app: build_router(state, protected),
         repository,
+        identity,
     }
 }
 

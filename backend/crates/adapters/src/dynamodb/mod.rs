@@ -26,7 +26,8 @@ mod store;
 
 use std::fmt;
 
-use aws_smithy_http_client::tls;
+/// The shared HTTPS client (`crate::aws_https`), kept at its original path.
+pub use crate::aws_https::https_client;
 
 /// The AWS SDK for DynamoDB, re-exported so that the composition root builds the client with
 /// exactly the SDK version this adapter was compiled against.
@@ -78,17 +79,6 @@ impl fmt::Debug for DynamoDbRepository {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("DynamoDbRepository")
     }
-}
-
-/// HTTPS client for the SDK: rustls 0.23 with the `ring` provider and the platform's root
-/// certificates. Pass it to `sdk::Config::builder().http_client(..)`, because the SDK's own
-/// default client is disabled to keep aws-lc out of the dependency graph (ADR 019).
-pub fn https_client() -> sdk::config::SharedHttpClient {
-    aws_smithy_http_client::Builder::new()
-        .tls_provider(tls::Provider::Rustls(
-            tls::rustls_provider::CryptoMode::Ring,
-        ))
-        .build_https()
 }
 
 #[cfg(test)]

@@ -44,6 +44,7 @@ module "api" {
   dynamodb_table_arn           = module.table.arn
   table_name                   = module.table.name
   cognito_user_pool_id         = module.auth.user_pool_id
+  cognito_user_pool_arn        = module.auth.user_pool_arn
   cognito_app_client_id        = module.auth.public_client_id
   cors_allowed_origins         = local.web_origins
   public_app_base_url          = local.web_origin

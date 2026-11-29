@@ -44,7 +44,10 @@ configuration objects (CloudFront OAC and response headers policies); every othe
 limited to `einkaufio-<env>-*`, the environment's state key and lock, `Environment`-tagged
 user pools and distributions, or roles carrying the environment's permissions boundary;
 boundary removal is denied; deletion of tables, user pools and buckets only where
-`allow_destructive` is set (dev). Last review: 2026-11-28.
+`allow_destructive` is set (dev). The boundary allows workload roles own logs, item actions
+on the environment's tables and `cognito-idp:AdminDeleteUser` on `Environment`-tagged pools
+(account deletion, ADR 024); the Lambda execution role itself names the exact pool ARN.
+Last review: 2026-11-28.
 
 CI runs this scan in `make ci-terraform` (job `infrastructure / terraform-format-validate-scan`)
 with `checkov==3.2.469`.

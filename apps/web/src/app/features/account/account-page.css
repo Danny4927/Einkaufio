@@ -2,7 +2,7 @@
 .account { display: grid; gap: 24px; padding: 40px 0 64px; max-width: 760px; }
 .account h1 { margin: 0; font-size: clamp(2rem, 5vw, 2.6rem); letter-spacing: -.05em; }
 .lead { margin: 8px 0 0; color: var(--ink-soft); }
-.lead a, .note a { color: var(--accent); font-weight: 650; }
+.lead a { color: var(--accent); font-weight: 650; }
 .panel { display: grid; gap: 14px; padding: 20px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); }
 .panel h2 { margin: 0; font-size: 1.15rem; }
 .panel p { margin: 0; color: var(--ink-soft); }

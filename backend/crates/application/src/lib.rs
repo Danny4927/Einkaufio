@@ -9,6 +9,7 @@ pub mod delete_shopping_list;
 pub mod export_account_data;
 pub mod household_ports;
 pub mod households;
+pub mod identity;
 pub mod invitations;
 pub mod list_accessible_lists;
 pub mod list_queries;
@@ -41,6 +42,7 @@ pub use households::{
     RemoveHouseholdMember, RemoveHouseholdMemberCommand, RenameHousehold, RenameHouseholdCommand,
     TransferHouseholdOwnership, TransferHouseholdOwnershipCommand,
 };
+pub use identity::{IdentityAccountDeleter, IdentityDeletion, IdentityProviderError};
 pub use invitations::{
     AcceptHouseholdInvitation, AcceptHouseholdInvitationCommand, CreateHouseholdInvitation,
     CreateHouseholdInvitationCommand, CreatedInvitation, InvitationServices,

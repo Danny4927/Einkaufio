@@ -16,14 +16,14 @@ use einkaufio_application::{
     AccountRepositories, AddShoppingItem, AddShoppingItemCommand, AggregateVersion, Clock,
     CreatePersonalList, CreatePersonalListCommand, CreatePersonalListError, CreateProfile,
     DeleteShoppingItem, DeleteShoppingItemCommand, DeleteShoppingList, DeleteShoppingListCommand,
-    DeleteShoppingListError, GetProfile, HouseholdIdGenerator, InvitationIdGenerator,
-    InvitationTokenGenerator, InvitationTokenHasher, ItemIdGenerator, ListIdGenerator, ListOwner,
-    ListQueryError, ListSync, Page, PageAccessibleLists, PageParameters, PageShoppingItems,
-    ProfileError, RateLimitDecision, RateLimiter, RenameShoppingList, RenameShoppingListCommand,
-    RenameShoppingListError, ReorderShoppingItems, ReorderShoppingItemsCommand, RepositoryError,
-    SetShoppingItemChecked, SetShoppingItemCheckedCommand, ShoppingItem, ShoppingItemError,
-    ShoppingList, SyncShoppingList, UpdateProfile, UpdateShoppingItem, UpdateShoppingItemCommand,
-    UserId, UserProfile,
+    DeleteShoppingListError, GetProfile, HouseholdIdGenerator, IdentityAccountDeleter,
+    InvitationIdGenerator, InvitationTokenGenerator, InvitationTokenHasher, ItemIdGenerator,
+    ListIdGenerator, ListOwner, ListQueryError, ListSync, Page, PageAccessibleLists,
+    PageParameters, PageShoppingItems, ProfileError, RateLimitDecision, RateLimiter,
+    RenameShoppingList, RenameShoppingListCommand, RenameShoppingListError, ReorderShoppingItems,
+    ReorderShoppingItemsCommand, RepositoryError, SetShoppingItemChecked,
+    SetShoppingItemCheckedCommand, ShoppingItem, ShoppingItemError, ShoppingList, SyncShoppingList,
+    UpdateProfile, UpdateShoppingItem, UpdateShoppingItemCommand, UserId, UserProfile,
 };
 use serde::{Deserialize, Serialize};
 
@@ -70,8 +70,16 @@ pub struct ApiState<R> {
     item_ids: Arc<dyn ItemIdGenerator>,
     rate_limiter: Arc<dyn RateLimiter>,
     households: Arc<HouseholdServices>,
+    identity: Arc<dyn IdentityAccountDeleter>,
     verifier: Option<Arc<CognitoTokenVerifier>>,
 }
+
+/// Identity provider of a state built without one: its fail-closed default refuses, so
+/// account deletion answers 503 after the data steps instead of leaving the sign-in
+/// identity behind while reporting success (ADR 024).
+struct NoIdentityProvider;
+
+impl IdentityAccountDeleter for NoIdentityProvider {}
 
 impl<R> Clone for ApiState<R> {
     fn clone(&self) -> Self {
@@ -81,6 +89,7 @@ impl<R> Clone for ApiState<R> {
             item_ids: Arc::clone(&self.item_ids),
             rate_limiter: Arc::clone(&self.rate_limiter),
             households: Arc::clone(&self.households),
+            identity: Arc::clone(&self.identity),
             verifier: self.verifier.clone(),
         }
     }
@@ -100,8 +109,16 @@ impl<R: Repositories> ApiState<R> {
             item_ids,
             rate_limiter,
             households: Arc::new(households),
+            identity: Arc::new(NoIdentityProvider),
             verifier: None,
         }
+    }
+
+    /// Sets the identity provider that account deletion removes the sign-in identity from
+    /// (ADR 024); the Lambda composition root passes the Cognito adapter.
+    pub fn with_identity_provider(mut self, identity: Arc<dyn IdentityAccountDeleter>) -> Self {
+        self.identity = identity;
+        self
     }
 
     pub fn with_authenticator(mut self, verifier: CognitoTokenVerifier) -> Self {

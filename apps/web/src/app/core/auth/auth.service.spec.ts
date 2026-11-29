@@ -219,6 +219,20 @@ describe('AuthService', () => {
     expect(target.searchParams.get('logout_uri')).toBe(`${location.origin}/`);
   });
 
+  it('signs out locally without the hosted-UI logout even when one is configured', async () => {
+    const oidc = new FakeOidcSecurityService().signedIn();
+    const { auth, router } = setup(oidc, { ...TEST_RUNTIME_CONFIG, logoutUrl: 'https://auth.example.test/logout' });
+    await auth.initialize();
+    caches.names.add(DATA_CACHE);
+    await auth.signOutLocally();
+    expect(oidc.logoffLocal).toHaveBeenCalled();
+    expect(auth.status()).toBe('signed-out');
+    expect(caches.names.has(DATA_CACHE)).toBe(false);
+    expect(localStorage.getItem(CACHE_OWNER_KEY)).toBeNull();
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/');
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
   it('expires an active session once and asks to sign in again', async () => {
     const oidc = new FakeOidcSecurityService().signedIn();
     const { auth, router } = setup(oidc);
