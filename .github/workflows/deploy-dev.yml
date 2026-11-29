@@ -33,7 +33,7 @@ jobs:
         run: python -m pip install ziglang==0.14.1
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-zigbuild@0.20.1
+          tool: cargo-zigbuild@0.24.1
       - name: Build Lambda artifact (aarch64, provided.al2023)
         run: make lambda-build
       - uses: actions/setup-node@v4
