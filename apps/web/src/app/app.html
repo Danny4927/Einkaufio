@@ -1,6 +1,6 @@
 <div class="page-shell">
   <nav class="topbar" aria-label="Hauptnavigation">
-    <a class="brand" [routerLink]="auth.isAuthenticated() ? '/listen' : '/'" ><span class="brand-mark" aria-hidden="true">e</span><span>Einkaufio</span><span class="visually-hidden"> – Startseite</span></a>
+    <a class="brand" [routerLink]="auth.isAuthenticated() ? '/listen' : '/'" ><img class="brand-mark" src="icons/icon.svg" alt="" width="34" height="34"><span>Einkaufio</span><span class="visually-hidden"> – Startseite</span></a>
     <div class="topbar-actions">
       @switch (auth.status()) {
         @case ('signed-in') {
