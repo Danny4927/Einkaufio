@@ -2,7 +2,7 @@
 .page-shell { width: min(1120px, calc(100% - 48px)); margin: 0 auto; }
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 88px; border-bottom: 1px solid #e8ebe4; }
 .brand { display: inline-flex; align-items: center; gap: 10px; color: #17251d; text-decoration: none; font-size: 1.25rem; font-weight: 750; letter-spacing: -.04em; }
-.brand-mark { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 11px; background: var(--lime); color: #23351c; font-size: 1.35rem; }
+.brand-mark { display: block; width: 34px; height: 34px; }
 .topbar-actions { display: flex; align-items: center; gap: 8px; }
 .topbar-note { color: #6c776e; font-size: .9rem; }
 footer { padding: 24px 0 36px; color: #5d6a5f; font-size: .8rem; text-align: center; }

@@ -15,6 +15,7 @@
       "resources": {
         "files": [
           "/favicon.svg",
+          "/favicon.ico",
           "/index.html",
           "/manifest.webmanifest",
           "/*.css",
