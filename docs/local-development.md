@@ -16,7 +16,7 @@ This guide describes how to prepare a workstation, run the repository checks and
 | jq, ShellCheck | Optional locally; installed in CI | `make agent-config-check` |
 | DynamoDB Local | Docker image `amazon/dynamodb-local:3.3.2` (as in CI) or the AWS-provided JAR with Java 17+ | `make test-dynamodb` |
 | Checkov | 3.2.469 (`uv tool install checkov==3.2.469`); part of `make ci-terraform` | `make terraform-scan` |
-| cargo-zigbuild + zig | `cargo install cargo-zigbuild --version 0.20.1 --locked`, `python -m pip install ziglang==0.14.1`, `rustup target add aarch64-unknown-linux-gnu` | `make lambda-build` |
+| cargo-zigbuild + zig | `cargo install cargo-zigbuild --version 0.24.1 --locked`, `python -m pip install ziglang==0.14.1`, `rustup target add aarch64-unknown-linux-gnu` | `make lambda-build` |
 | oasdiff | v1.37.0 (`go install github.com/oasdiff/oasdiff@v1.37.0`, Go 1.26) | `make openapi-breaking`, `make ci-contracts` |
 | gitleaks | v8.30.1 (`go install github.com/zricethezav/gitleaks/v8@v8.30.1`) | `make secret-scan` |
 
