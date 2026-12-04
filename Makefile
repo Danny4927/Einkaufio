@@ -3,7 +3,7 @@ WEB_DIR := apps/web
 TERRAFORM_DIRS := $(shell find infra/terraform -type f -name '*.tf' -exec dirname {} \; | sort -u)
 PLAYWRIGHT_INSTALL ?= npx playwright install chromium
 
-.PHONY: check verify ci-backend ci-web ci-terraform fmt lint test test-domain test-application test-workspace test-dynamodb architecture scripts-test deny terraform-fmt terraform-validate terraform-scan web-install web-lint web-test web-build web-e2e web-e2e-setup agent-config-check yaml-lint openapi-lint openapi-breaking ci-contracts lambda-build secret-scan
+.PHONY: check verify ci-backend ci-web ci-terraform fmt lint test test-domain test-application test-workspace test-dynamodb architecture scripts-test deny terraform-fmt terraform-validate terraform-scan web-install web-lint web-test web-build web-e2e web-e2e-setup agent-config-check yaml-lint openapi-lint openapi-breaking ci-contracts lambda-build secret-scan mutants
 
 check: fmt lint test-workspace architecture scripts-test terraform-fmt yaml-lint
 verify: ci-backend ci-web ci-terraform ci-contracts agent-config-check
@@ -29,6 +29,14 @@ test-domain:
 	cargo test --manifest-path backend/Cargo.toml -p einkaufio-domain
 test-application:
 	cargo test --manifest-path backend/Cargo.toml -p einkaufio-application
+# Mutation testing of the pure domain and application crates (quality gate; not part of
+# check/verify because it runs the test suites once per mutant). Needs cargo-mutants, e.g.
+# `cargo install --locked cargo-mutants@27.1.0`; configuration in backend/.cargo/mutants.toml.
+CARGO_MUTANTS ?= cargo mutants
+MUTANTS_JOBS ?= 2
+MUTANTS_OUT ?= backend/target
+mutants:
+	cd backend && $(CARGO_MUTANTS) -p einkaufio-domain -p einkaufio-application --jobs $(MUTANTS_JOBS) --output $(abspath $(MUTANTS_OUT))
 # DynamoDB adapter unit tests plus the shared contract suite and race tests against DynamoDB
 # Local (ADR 019). Fails instead of skipping when DYNAMODB_ENDPOINT is unset.
 test-dynamodb:

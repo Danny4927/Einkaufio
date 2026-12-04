@@ -427,4 +427,34 @@ mod tests {
         assert_eq!(restored.set_checked(false), Ok(true));
         assert_eq!(restored.version(), 10);
     }
+
+    fn ids(count: usize) -> Vec<ItemId> {
+        (0..count)
+            .map(|index| ItemId::try_new(format!("item-{index}")).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn item_order_accepts_up_to_max_items_and_keeps_the_order() {
+        let order = ItemOrder::try_new(ids(ItemOrder::MAX_ITEMS)).unwrap();
+        assert_eq!(order.item_ids(), ids(ItemOrder::MAX_ITEMS).as_slice());
+        assert_eq!(
+            ItemOrder::try_new(ids(ItemOrder::MAX_ITEMS + 1)),
+            Err(ItemOrderError::TooManyItems)
+        );
+    }
+
+    #[test]
+    fn the_note_is_kept() {
+        let item = ShoppingItem::new(
+            ItemId::try_new("item-1").unwrap(),
+            ItemName::try_new("Milch").unwrap(),
+            None,
+            None,
+            Some(ItemNote::try_new("laktosefrei").unwrap()),
+            0,
+            UserId::try_new("user-1").unwrap(),
+        );
+        assert_eq!(item.note().map(ItemNote::as_str), Some("laktosefrei"));
+    }
 }

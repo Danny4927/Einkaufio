@@ -347,4 +347,17 @@ mod tests {
         );
         assert_eq!(restored.name().as_str(), "WG");
     }
+
+    #[test]
+    fn name_length_limit_is_inclusive() {
+        let longest = "\u{e4}".repeat(HouseholdName::MAX_LENGTH);
+        assert_eq!(
+            HouseholdName::try_new(longest.clone()).map(|name| name.as_str().to_owned()),
+            Ok(longest)
+        );
+        assert_eq!(
+            HouseholdName::try_new("a".repeat(HouseholdName::MAX_LENGTH + 1)),
+            Err(HouseholdNameError::TooLong)
+        );
+    }
 }

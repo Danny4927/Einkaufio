@@ -393,3 +393,41 @@ pub trait ListIdGenerator: Send + Sync {
 pub trait ItemIdGenerator: Send + Sync {
     fn generate(&self) -> String;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn page_size_accepts_one_to_max_inclusive() {
+        assert_eq!(PageSize::try_new(0), Err(PageSizeError::Zero));
+        assert_eq!(PageSize::try_new(1).map(PageSize::as_usize), Ok(1));
+        assert_eq!(
+            PageSize::try_new(PageSize::MAX).map(PageSize::as_usize),
+            Ok(100)
+        );
+        assert_eq!(
+            PageSize::try_new(PageSize::MAX + 1),
+            Err(PageSizeError::TooLarge)
+        );
+    }
+
+    #[test]
+    fn page_cursor_accepts_up_to_max_length_printable_ascii() {
+        let longest = "c".repeat(PageCursor::MAX_LENGTH);
+        assert_eq!(
+            PageCursor::try_new(longest.clone()).map(|cursor| cursor.as_str().to_owned()),
+            Ok(longest)
+        );
+        for invalid in ["", "with space", "umlaut-\u{e4}"] {
+            assert_eq!(
+                PageCursor::try_new(invalid),
+                Err(RepositoryError::InvalidCursor)
+            );
+        }
+        assert_eq!(
+            PageCursor::try_new("c".repeat(PageCursor::MAX_LENGTH + 1)),
+            Err(RepositoryError::InvalidCursor)
+        );
+    }
+}

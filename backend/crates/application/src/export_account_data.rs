@@ -89,3 +89,116 @@ impl<'a, R: AccountRepositories> ExportAccountData<'a, R> {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use einkaufio_domain::{AggregateVersion, DisplayName, ItemId, ListId};
+
+    use super::*;
+    use crate::household_ports::{
+        HouseholdRepository, HouseholdRepositoryError, InvitationRepository,
+    };
+    use crate::ports::{ProfileRepository, ShoppingItemRepository, ShoppingListRepository};
+    use crate::test_support::BlockOn;
+
+    /// An account without households or lists whose stored profile belongs to `owner`.
+    struct Fake {
+        owner: &'static str,
+    }
+
+    impl ShoppingListRepository for Fake {
+        async fn create_personal(&self, _: ShoppingList) -> Result<(), RepositoryError> {
+            Err(RepositoryError::Unavailable)
+        }
+        async fn list_accessible(&self, _: &UserId) -> Result<Vec<ShoppingList>, RepositoryError> {
+            Ok(Vec::new())
+        }
+    }
+
+    impl ShoppingItemRepository for Fake {
+        async fn add_item(
+            &self,
+            _: &ListAccessRequest,
+            _: &ListId,
+            _: AggregateVersion,
+            _: ShoppingItem,
+        ) -> Result<AggregateVersion, RepositoryError> {
+            Err(RepositoryError::Unavailable)
+        }
+        async fn set_item_checked(
+            &self,
+            _: &ListAccessRequest,
+            _: &ListId,
+            _: &ItemId,
+            _: u64,
+            _: bool,
+        ) -> Result<(ShoppingItem, AggregateVersion), RepositoryError> {
+            Err(RepositoryError::Unavailable)
+        }
+        async fn delete_item(
+            &self,
+            _: &ListAccessRequest,
+            _: &ListId,
+            _: &ItemId,
+            _: u64,
+        ) -> Result<AggregateVersion, RepositoryError> {
+            Err(RepositoryError::Unavailable)
+        }
+    }
+
+    impl ProfileRepository for Fake {
+        async fn create_profile(&self, _: UserProfile) -> Result<(), RepositoryError> {
+            Err(RepositoryError::Unavailable)
+        }
+        async fn get_profile(&self, _: &UserId) -> Result<UserProfile, RepositoryError> {
+            Ok(UserProfile::new(
+                UserId::try_new(self.owner).unwrap(),
+                DisplayName::try_new("Name").unwrap(),
+            ))
+        }
+        async fn update_profile(
+            &self,
+            _: &UserId,
+            _: AggregateVersion,
+            _: DisplayName,
+        ) -> Result<UserProfile, RepositoryError> {
+            Err(RepositoryError::Unavailable)
+        }
+    }
+
+    impl HouseholdRepository for Fake {
+        async fn list_households(
+            &self,
+            _: &UserId,
+        ) -> Result<Vec<HouseholdSummary>, HouseholdRepositoryError> {
+            Ok(Vec::new())
+        }
+    }
+
+    impl InvitationRepository for Fake {}
+
+    fn export(owner: &'static str) -> Result<AccountDataExport, AccountDataError> {
+        ExportAccountData::new(&Fake { owner })
+            .execute("user".to_owned())
+            .block_on()
+    }
+
+    #[test]
+    fn the_export_contains_the_principals_own_profile() {
+        let export = export("user").unwrap();
+        assert_eq!(
+            export
+                .profile
+                .map(|profile| profile.user_id().as_str().to_owned()),
+            Some("user".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_profile_of_another_user_is_never_exported() {
+        assert_eq!(
+            export("someone"),
+            Err(AccountDataError::RepositoryInvariantViolation)
+        );
+    }
+}
