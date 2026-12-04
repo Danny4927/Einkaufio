@@ -21,5 +21,6 @@ By 2026-11-27 the domain and application layers, an in-memory reference adapter 
 
 - Infrastructure, deployment and adapter risks surface early, when changing the architecture is cheapest.
 - Some quality tooling (mutation testing, coverage threshold, agent review automation) is deliberately deferred; the evidence policy of ADR 010 remains unchanged.
+  - Note (2026-12-04): mutation testing has since been scheduled as the PR gate `backend / mutants` (see roadmap quality-gate track); the decision above is unchanged.
 - The roadmap remains the single progress source of truth; its "Current state" section must be updated whenever a PR changes implementation state.
 - Owner-only port signatures are known technical debt until the Phase C access-model ADR is implemented.

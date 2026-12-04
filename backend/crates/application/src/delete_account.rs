@@ -259,14 +259,14 @@ mod tests {
     use crate::identity::IdentityDeletion;
     use crate::test_support::BlockOn;
 
-    /// Repository and identity provider in one fake. Without `empty_account` every port
-    /// keeps its fail-closed default; with it the principal has no data and every data step
-    /// succeeds. Calls of the last two steps are recorded in order.
+    /// Repository and identity provider in one fake. Without `data_steps_succeed` every
+    /// data step keeps its fail-closed default; with it every data step succeeds and returns
+    /// the configured account data (none unless set). Calls of the last two steps are recorded in order.
     struct Fake {
-        empty_account: bool,
+        data_steps_succeed: bool,
         identity: Mutex<Result<(), IdentityProviderError>>,
         calls: Mutex<Vec<&'static str>>,
-        /// Data of a non-empty account; only read when `empty_account` is set.
+        /// Data of a non-empty account; only read when `data_steps_succeed` is set.
         households: Vec<HouseholdSummary>,
         details: Vec<HouseholdDetails>,
         lists: Vec<ShoppingList>,
@@ -274,9 +274,9 @@ mod tests {
     }
 
     impl Fake {
-        fn new(empty_account: bool, identity: Result<(), IdentityProviderError>) -> Self {
+        fn new(data_steps_succeed: bool, identity: Result<(), IdentityProviderError>) -> Self {
             Self {
-                empty_account,
+                data_steps_succeed,
                 identity: Mutex::new(identity),
                 calls: Mutex::new(Vec::new()),
                 households: Vec::new(),
@@ -303,7 +303,7 @@ mod tests {
         }
 
         fn data_step<E>(&self, unavailable: E) -> Result<(), E> {
-            if self.empty_account {
+            if self.data_steps_succeed {
                 Ok(())
             } else {
                 Err(unavailable)
@@ -428,7 +428,7 @@ mod tests {
         ) -> Result<Household, HouseholdRepositoryError> {
             self.data_step(HouseholdRepositoryError::Unavailable)?;
             self.record_deleted(format!("left:{}", household_id.as_str()));
-            Err(HouseholdRepositoryError::NotFound)
+            Ok(household(household_id.as_str(), "someone"))
         }
     }
 
