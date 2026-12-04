@@ -84,6 +84,13 @@ DDD and hexagonal architecture must be enforced, not just described.
 - Unit tests for domain/application must run without AWS credentials or a live database.
 - DynamoDB adapter contract tests verify behavior expected by the ports.
 
+### Mutation testing
+
+- Scope: `einkaufio-domain` and `einkaufio-application` via `cargo-mutants` 27.1.0 (`make mutants`; configuration `backend/.cargo/mutants.toml`).
+- Gate: the PR job `backend / mutants` fails on any missed mutant (and on timeouts); unviable mutants are accepted. The report (`mutants.out`) is uploaded as artifact `mutants-report`.
+- A missed mutant is fixed with a test that observes the behavior. Exclusions in `backend/.cargo/mutants.toml` are allowed only for equivalent mutants, each with a comment giving the reason; no exclusions elsewhere (`#[mutants::skip]` is not used).
+- Locally: `cargo install --locked cargo-mutants@27.1.0`, then `make mutants` (`MUTANTS_JOBS` sets parallelism); results in `backend/target/mutants.out/`.
+
 A future persistence adapter should be able to implement the same application ports. The migration itself must include data conversion, reconciliation, cutover and rollback planning.
 
 ## 5. Pull request evidence checklist

@@ -13,9 +13,9 @@ This file is the single implementation-progress source of truth. Work is organis
 - Create one GitHub issue per independently deliverable work item and link it next to the item here when it is scheduled.
 - Keep this file in sync with the code in the same PR that changes implementation state. Do not create parallel progress trackers.
 
-## Current state (2026-11-28)
+## Current state (2026-12-04)
 
-- **Done:** monorepo layout, Rust workspace crates, architecture checker with negative fixture tests, CI (backend fmt/Clippy/tests/architecture, DynamoDB Local contracts, cargo-deny, Angular lint/unit/build + Playwright E2E with pixel-baseline checks (baseline review open), Terraform fmt/validate/Checkov, yamllint + Redocly lint + oasdiff breaking-change check, gitleaks, agent-config check), personal-list, item, reorder, pagination, sync, profile, household, membership and invitation use cases with HTTP routes and OpenAPI, the authorization matrix, account deletion and data export, the DynamoDB single-table adapter for every repository port (ADR 019; contract suite and race tests green in CI on PR #18, job `backend / dynamodb-local-contracts`), the Angular PWA (sign-in, lists, editor, households, invitations, account, legal pages, offline reads) and server-side Cognito user deletion on account deletion (ADR 024).
+- **Done:** monorepo layout, Rust workspace crates, architecture checker with negative fixture tests, CI (backend fmt/Clippy/tests/architecture, DynamoDB Local contracts, cargo-deny, Angular lint/unit/build + Playwright E2E with pixel-baseline checks (baseline review open), Terraform fmt/validate/Checkov, yamllint + Redocly lint + oasdiff breaking-change check, gitleaks, agent-config check, cargo-mutants mutation gate on domain/application), personal-list, item, reorder, pagination, sync, profile, household, membership and invitation use cases with HTTP routes and OpenAPI, the authorization matrix, account deletion and data export, the DynamoDB single-table adapter for every repository port (ADR 019; contract suite and race tests green in CI on PR #18, job `backend / dynamodb-local-contracts`), the Angular PWA (sign-in, lists, editor, households, invitations, account, legal pages, offline reads) and server-side Cognito user deletion on account deletion (ADR 024).
 - **Prepared, not applied:** Lambda entry point and composition root (A4, ADR 021, verified locally incl. aarch64 build), GitHub OIDC plan/deploy roles, PR plan, dev deploy and prod promotion workflows with smoke test (A3, A8, D3, ADR 022), recovery and incident runbooks (D4). No AWS resource has been provisioned yet.
 - **Implication:** no request has yet travelled browser → API → database in AWS. The remaining Phase A items (A1–A3, A7, A8) close that gap; most other open items wait for a deployed environment or human review (visual baselines, operator data for D2).
 
@@ -122,6 +122,7 @@ Items with a trigger are scheduled when the trigger is met, not before; they mus
 - [x] **Secret scanning** in CI: gitleaks v8.30.1 over the full history (`make secret-scan`, job `security / gitleaks-secret-scan`, `.gitleaks.toml` extends the default rules); local run: 45 commits, no leaks.
 - [x] **`cargo-deny`** policy (licenses, advisories, bans, sources), pinned (`cargo-deny@0.22.1` in the backend CI job). Passes with the DynamoDB and Cognito SDK graphs without new licenses (SDK default TLS features disabled, ADR 019/024).
 - [x] **OpenAPI breaking-change detection** against the default branch: `make openapi-breaking` (oasdiff v1.37.0 vs `origin/main`, part of `make ci-contracts` and CI); ERR-level changes fail unless `info.version`'s major is raised. The contract of PR #18 is the baseline on main.
+- [x] **Mutation testing** (`cargo-mutants` 27.1.0, domain/application, `make mutants`, config `backend/.cargo/mutants.toml`) as PR gate: CI job `backend / mutants` fails on any missed mutant and uploads `mutants-report`. Local baseline 2026-12-04: 310 mutants, 188 caught, 122 unviable, 0 missed, ~90 s with 2 jobs. CI run pending the first PR run.
 - [x] **Repository hygiene:** `LICENSE`, `CONTRIBUTING.md` and `docs/local-development.md` (local toolchain, DynamoDB Local, environment configuration).
 
 ### Open
@@ -130,8 +131,7 @@ Items with a trigger are scheduled when the trigger is met, not before; they mus
 - [ ] **Publish Terraform plan summary as PR artifact** — *trigger:* A3. *Prepared: `terraform-plan.yml` + `scripts/plan_summary.py` (addresses and actions only, artifact `terraform-plan-summary-<env>`); open: first run once the plan role and variables exist.*
 - [ ] **GitHub ruleset/branch protection:** PR required, no direct/force pushes, required checks for architecture/backend/web/E2E/Terraform/contracts, protected production environment — *trigger:* CI check names stable after A3; must be in place before D3.
 - [ ] **Path-aware CI orchestration** with safe dependency triggers — *trigger:* CI duration becomes a bottleneck.
-- [ ] **Mutation testing** (`cargo-mutants`, domain/application, separate or scheduled job) — *trigger:* after Phase B.
-- [ ] **Coverage threshold**, measured and ratcheted from a stable baseline — *trigger:* after mutation testing baseline.
+- [ ] **Coverage threshold**, measured and ratcheted from a stable baseline — *trigger:* mutation testing baseline now exists (2026-12-04); schedule when coverage tooling is chosen.
 - [ ] **Agent review automation** (Claude Code GitHub Action): advisory only, least privilege, no secret exposure, findings visible on the PR; document cost and failure behaviour first — *trigger:* optional, after branch protection.
 - [ ] **Hook runtime verification:** confirm the hook in `/hooks` and `/status` of a real Claude Code runtime with a disposable commit — low priority, environment-specific.
 
