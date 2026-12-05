@@ -84,6 +84,13 @@ DDD and hexagonal architecture must be enforced, not just described.
 - Unit tests for domain/application must run without AWS credentials or a live database.
 - DynamoDB adapter contract tests verify behavior expected by the ports.
 
+### Mutation testing
+
+- Scope: `einkaufio-domain` and `einkaufio-application` via `cargo-mutants` 27.1.0 (`make mutants`; configuration `backend/.cargo/mutants.toml`).
+- Gate: the PR job `backend / mutants` fails on any missed mutant (and on timeouts); unviable mutants are accepted. The report (`mutants.out`) is uploaded as artifact `mutants-report`.
+- A missed mutant is fixed with a test that observes the behavior. Exclusions in `backend/.cargo/mutants.toml` are allowed only for equivalent mutants, each with a comment giving the reason; no exclusions elsewhere (`#[mutants::skip]` is not used).
+- Locally: `cargo install --locked cargo-mutants@27.1.0`, then `make mutants` (`MUTANTS_JOBS` sets parallelism); results in `backend/target/mutants.out/`.
+
 A future persistence adapter should be able to implement the same application ports. The migration itself must include data conversion, reconciliation, cutover and rollback planning.
 
 ## 5. Pull request evidence checklist
@@ -169,7 +176,7 @@ Terraform plans are evidence of intended changes, not evidence that deployment s
 - `make verify` is the local CI-equivalent command; `make check` intentionally remains the faster backend/architecture/Terraform-format loop.
 - Each repository port contract should have reusable behavioral scenarios. Run the same scenarios against the in-memory fake and every production adapter. Cover authorization-before-existence-disclosure, fail-closed behavior, atomic expected-version comparison (including stale no-op rename), item/list version atomicity, item capacity/position assignment, and repeated-delete semantics.
 - `VerifiedActor` exists only at the API trust boundary and is created solely from verified Cognito claims. Keep its constructor unreachable from request DTOs or arbitrary strings; do not add public conversions from untrusted input.
-- Quality tooling without a current target (mutation testing, coverage thresholds, agent review automation) is scheduled by the trigger recorded in the roadmap's quality-gate track, not ahead of the code it protects.
+- Quality tooling without a current target (coverage thresholds, agent review automation) is scheduled by the trigger recorded in the roadmap's quality-gate track, not ahead of the code it protects.
 - Agent hooks and repository permission files are defense-in-depth only. CI, branch protection, code review and protected environments remain authoritative.
 
 ### Re-recording visual baselines on the CI renderer

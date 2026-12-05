@@ -437,4 +437,50 @@ mod tests {
             Err(InvitationRestoreError::UsedCountExceedsMaxUses)
         );
     }
+
+    #[test]
+    fn timestamps_keep_their_seconds() {
+        assert_eq!(Timestamp::from_unix_seconds(1_234).as_unix_seconds(), 1_234);
+    }
+
+    #[test]
+    fn tokens_accept_url_safe_punctuation_and_redact_debug_output() {
+        let secret = format!("{}-_", &SECRET[..41]);
+        let token = InvitationToken::try_new(secret.clone()).unwrap();
+        assert_eq!(token.expose_secret(), secret);
+        assert_eq!(format!("{token:?}"), "InvitationToken(<redacted>)");
+        assert!(!format!("{token:?}").contains(&secret));
+    }
+
+    #[test]
+    fn lifetime_limits_are_one_hour_to_thirty_days_with_a_seven_day_default() {
+        assert_eq!(InvitationLifetime::DEFAULT.as_seconds(), 604_800);
+        assert_eq!(
+            InvitationLifetime::try_from_seconds(3_599),
+            Err(InvitationLimitError::TooSmall)
+        );
+        assert_eq!(
+            InvitationLifetime::try_from_seconds(3_600).map(InvitationLifetime::as_seconds),
+            Ok(3_600)
+        );
+        assert_eq!(
+            InvitationLifetime::try_from_seconds(2_592_000).map(InvitationLifetime::as_seconds),
+            Ok(2_592_000)
+        );
+        assert_eq!(
+            InvitationLifetime::try_from_seconds(2_592_001),
+            Err(InvitationLimitError::TooLarge)
+        );
+    }
+
+    #[test]
+    fn revocation_state_and_validity_are_reported() {
+        let mut invitation = invitation(1);
+        assert!(!invitation.is_revoked());
+        assert!(invitation.is_valid_at(Timestamp::from_unix_seconds(1_000)));
+        assert!(!invitation.is_valid_at(Timestamp::from_unix_seconds(4_600)));
+        invitation.revoke();
+        assert!(invitation.is_revoked());
+        assert!(!invitation.is_valid_at(Timestamp::from_unix_seconds(1_000)));
+    }
 }

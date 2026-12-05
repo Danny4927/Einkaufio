@@ -153,4 +153,17 @@ mod tests {
         assert_eq!(restored.version().as_u64(), 3);
         assert_eq!(restored.display_name().as_str(), "Anna");
     }
+
+    #[test]
+    fn name_length_limit_is_inclusive() {
+        let longest = "\u{e4}".repeat(DisplayName::MAX_LENGTH);
+        assert_eq!(
+            DisplayName::try_new(longest.clone()).map(|name| name.as_str().to_owned()),
+            Ok(longest)
+        );
+        assert_eq!(
+            DisplayName::try_new("a".repeat(DisplayName::MAX_LENGTH + 1)),
+            Err(DisplayNameError::TooLong)
+        );
+    }
 }

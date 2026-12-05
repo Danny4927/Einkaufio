@@ -1,0 +1,9 @@
+# cargo-mutants configuration (read from the workspace root's .cargo/; run via `make mutants`).
+# Scope (domain + application) is set by the Makefile target.
+
+# Mutants that hang (e.g. inverted loop conditions) are cut off at this multiple of the
+# baseline test duration.
+timeout_multiplier = 5.0
+
+# Narrow exclusions of equivalent mutants only; every entry needs a reason.
+exclude_re = []

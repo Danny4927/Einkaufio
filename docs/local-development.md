@@ -18,6 +18,7 @@ This guide describes how to prepare a workstation, run the repository checks and
 | Checkov | 3.2.469 (`uv tool install checkov==3.2.469`); part of `make ci-terraform` | `make terraform-scan` |
 | cargo-zigbuild + zig | `cargo install cargo-zigbuild --version 0.24.1 --locked`, `python -m pip install ziglang==0.14.1`, `rustup target add aarch64-unknown-linux-gnu` | `make lambda-build` |
 | oasdiff | v1.37.0 (`go install github.com/oasdiff/oasdiff@v1.37.0`, Go 1.26) | `make openapi-breaking`, `make ci-contracts` |
+| cargo-mutants | 27.1.0 (`cargo install --locked cargo-mutants@27.1.0`) | `make mutants` |
 | gitleaks | v8.30.1 (`go install github.com/zricethezav/gitleaks/v8@v8.30.1`) | `make secret-scan` |
 
 `make web-e2e-setup` installs the Playwright Chromium browser without installing OS packages or requiring root. Playwright's system dependencies on Linux are not installed by that target; CI uses `npx playwright install --with-deps chromium`.
@@ -36,6 +37,7 @@ Run all commands from the repository root.
 | `make test-domain` | Runs the domain crate tests |
 | `make test-application` | Runs the application crate tests |
 | `make test-dynamodb` | Runs the DynamoDB adapter unit tests, the shared contract suite and race tests against `DYNAMODB_ENDPOINT`; fails when the variable is unset |
+| `make mutants` | Mutation testing of the domain and application crates; fails on any missed mutant (report in `backend/target/mutants.out/`) |
 | `make architecture` | Runs architecture boundary unit tests and `scripts/check_architecture.py` |
 | `make deny` | Runs `cargo deny check` against `backend/Cargo.toml` using `backend/deny.toml` |
 | `make ci-backend` | Format, lint, workspace tests, architecture checks and script tests |

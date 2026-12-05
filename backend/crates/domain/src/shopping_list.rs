@@ -367,4 +367,36 @@ mod tests {
         );
         assert!(restored.personal_owner().is_none());
     }
+
+    #[test]
+    fn name_length_limit_is_inclusive() {
+        let longest = "\u{e4}".repeat(ListName::MAX_LENGTH);
+        assert_eq!(
+            ListName::try_new(longest.clone()).map(|name| name.as_str().to_owned()),
+            Ok(longest)
+        );
+        assert_eq!(
+            ListName::try_new("a".repeat(ListName::MAX_LENGTH + 1)),
+            Err(ListNameError::TooLong)
+        );
+    }
+
+    #[test]
+    fn recording_an_item_mutation_advances_the_version_and_fails_when_exhausted() {
+        let mut list = list();
+        assert_eq!(list.record_item_mutation(), Ok(()));
+        assert_eq!(list.aggregate_version().as_u64(), 2);
+
+        let mut exhausted = ShoppingList::restore(
+            ListId::try_new("list-1").expect("valid list id"),
+            super::ListOwner::Personal(UserId::try_new("user-1").expect("valid user id")),
+            ListName::try_new("Einkauf").expect("valid list name"),
+            AggregateVersion::try_new(u64::MAX).expect("valid version"),
+        );
+        assert_eq!(
+            exhausted.record_item_mutation(),
+            Err(ListMutationError::VersionExhausted)
+        );
+        assert_eq!(exhausted.aggregate_version().as_u64(), u64::MAX);
+    }
 }

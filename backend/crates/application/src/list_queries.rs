@@ -178,6 +178,29 @@ mod tests {
     use super::*;
     use crate::test_support::BlockOn;
 
+    fn bounded(items: usize, size: u32) -> Result<Page<usize>, ListQueryError> {
+        let request = PageRequest {
+            size: PageSize::try_new(size).unwrap(),
+            after: None,
+        };
+        check_page_bound(
+            Page {
+                items: (0..items).collect(),
+                next: None,
+            },
+            &request,
+        )
+    }
+
+    #[test]
+    fn a_page_may_be_exactly_as_large_as_requested_but_not_larger() {
+        assert_eq!(bounded(2, 2).map(|page| page.items.len()), Ok(2));
+        assert_eq!(
+            bounded(3, 2).map(|page| page.items.len()),
+            Err(ListQueryError::RepositoryInvariantViolation)
+        );
+    }
+
     fn list() -> ShoppingList {
         ShoppingList::new_personal(
             ListId::try_new("list-1").unwrap(),

@@ -255,25 +255,43 @@ mod tests {
     use einkaufio_domain::UserProfile;
 
     use super::*;
+    use crate::household_ports::HouseholdDetails;
     use crate::identity::IdentityDeletion;
     use crate::test_support::BlockOn;
 
-    /// Repository and identity provider in one fake. Without `empty_account` every port
-    /// keeps its fail-closed default; with it the principal has no data and every data step
-    /// succeeds. Calls of the last two steps are recorded in order.
+    /// Repository and identity provider in one fake. Without `data_steps_succeed` every
+    /// data step keeps its fail-closed default; with it every data step succeeds and returns
+    /// the configured account data (none unless set). Calls of the last two steps are recorded in order.
     struct Fake {
-        empty_account: bool,
+        data_steps_succeed: bool,
         identity: Mutex<Result<(), IdentityProviderError>>,
         calls: Mutex<Vec<&'static str>>,
+        /// Data of a non-empty account; only read when `data_steps_succeed` is set.
+        households: Vec<HouseholdSummary>,
+        details: Vec<HouseholdDetails>,
+        lists: Vec<ShoppingList>,
+        deleted: Mutex<Vec<String>>,
     }
 
     impl Fake {
-        fn new(empty_account: bool, identity: Result<(), IdentityProviderError>) -> Self {
+        fn new(data_steps_succeed: bool, identity: Result<(), IdentityProviderError>) -> Self {
             Self {
-                empty_account,
+                data_steps_succeed,
                 identity: Mutex::new(identity),
                 calls: Mutex::new(Vec::new()),
+                households: Vec::new(),
+                details: Vec::new(),
+                lists: Vec::new(),
+                deleted: Mutex::new(Vec::new()),
             }
+        }
+
+        fn record_deleted(&self, entry: String) {
+            self.deleted.lock().unwrap().push(entry);
+        }
+
+        fn deleted(&self) -> Vec<String> {
+            self.deleted.lock().unwrap().clone()
         }
 
         fn record(&self, call: &'static str) {
@@ -285,7 +303,7 @@ mod tests {
         }
 
         fn data_step<E>(&self, unavailable: E) -> Result<(), E> {
-            if self.empty_account {
+            if self.data_steps_succeed {
                 Ok(())
             } else {
                 Err(unavailable)
@@ -299,7 +317,17 @@ mod tests {
         }
         async fn list_accessible(&self, _: &UserId) -> Result<Vec<ShoppingList>, RepositoryError> {
             self.data_step(RepositoryError::Unavailable)
-                .map(|()| Vec::new())
+                .map(|()| self.lists.clone())
+        }
+        async fn delete_list(
+            &self,
+            _: &ListAccessRequest,
+            list_id: &einkaufio_domain::ListId,
+            _: einkaufio_domain::AggregateVersion,
+        ) -> Result<(), RepositoryError> {
+            self.data_step(RepositoryError::Unavailable)?;
+            self.record_deleted(format!("list:{}", list_id.as_str()));
+            Ok(())
         }
     }
 
@@ -369,7 +397,38 @@ mod tests {
             _: &UserId,
         ) -> Result<Vec<HouseholdSummary>, HouseholdRepositoryError> {
             self.data_step(HouseholdRepositoryError::Unavailable)
-                .map(|()| Vec::new())
+                .map(|()| self.households.clone())
+        }
+        async fn get_household(
+            &self,
+            _: &HouseholdAccessRequest,
+            household_id: &einkaufio_domain::HouseholdId,
+        ) -> Result<HouseholdDetails, HouseholdRepositoryError> {
+            self.data_step(HouseholdRepositoryError::Unavailable)?;
+            self.details
+                .iter()
+                .find(|details| details.household.id() == household_id)
+                .cloned()
+                .ok_or(HouseholdRepositoryError::Unavailable)
+        }
+        async fn delete_household(
+            &self,
+            _: &HouseholdAccessRequest,
+            household_id: &einkaufio_domain::HouseholdId,
+            _: einkaufio_domain::AggregateVersion,
+        ) -> Result<(), HouseholdRepositoryError> {
+            self.data_step(HouseholdRepositoryError::Unavailable)?;
+            self.record_deleted(format!("household:{}", household_id.as_str()));
+            Ok(())
+        }
+        async fn leave_household(
+            &self,
+            _: &UserId,
+            household_id: &einkaufio_domain::HouseholdId,
+        ) -> Result<Household, HouseholdRepositoryError> {
+            self.data_step(HouseholdRepositoryError::Unavailable)?;
+            self.record_deleted(format!("left:{}", household_id.as_str()));
+            Ok(household(household_id.as_str(), "someone"))
         }
     }
 
@@ -475,6 +534,127 @@ mod tests {
             delete(&fake, &NoIdentityProvider, "user"),
             Err(AccountDataError::IdentityProviderUnavailable)
         );
+    }
+
+    fn user(value: &str) -> UserId {
+        UserId::try_new(value).unwrap()
+    }
+
+    fn household(id: &str, owner: &str) -> Household {
+        Household::new(
+            einkaufio_domain::HouseholdId::try_new(id).unwrap(),
+            user(owner),
+            einkaufio_domain::HouseholdName::try_new(id).unwrap(),
+        )
+    }
+
+    fn summary(id: &str, owner: &str, role: HouseholdRole) -> HouseholdSummary {
+        HouseholdSummary {
+            household: household(id, owner),
+            role,
+        }
+    }
+
+    fn details(id: &str, owner: &str, members: &[&str]) -> HouseholdDetails {
+        HouseholdDetails {
+            household: household(id, owner),
+            members: members
+                .iter()
+                .map(|member| einkaufio_domain::HouseholdMember {
+                    user_id: user(member),
+                    role: if *member == owner {
+                        HouseholdRole::Owner
+                    } else {
+                        HouseholdRole::Member
+                    },
+                })
+                .collect(),
+        }
+    }
+
+    fn list_name(value: &str) -> einkaufio_domain::ListName {
+        einkaufio_domain::ListName::try_new(value).unwrap()
+    }
+
+    fn list_id(value: &str) -> einkaufio_domain::ListId {
+        einkaufio_domain::ListId::try_new(value).unwrap()
+    }
+
+    /// The principal owns `own-1` and `own-2` alone, is a member of `other`, and can access
+    /// one own personal list, a list of another user and a household list.
+    fn account_with_data() -> Fake {
+        let mut fake = Fake::new(true, Ok(()));
+        fake.households = vec![
+            summary("own-1", "user", HouseholdRole::Owner),
+            summary("other", "someone", HouseholdRole::Member),
+            summary("own-2", "user", HouseholdRole::Owner),
+        ];
+        fake.details = vec![
+            details("own-1", "user", &["user"]),
+            details("own-2", "user", &["user"]),
+        ];
+        fake.lists = vec![
+            ShoppingList::new_personal(list_id("mine"), user("user"), list_name("Mine")),
+            ShoppingList::new_personal(list_id("theirs"), user("someone"), list_name("Theirs")),
+            ShoppingList::new_household(
+                list_id("shared"),
+                einkaufio_domain::HouseholdId::try_new("other").unwrap(),
+                list_name("Shared"),
+            ),
+        ];
+        fake
+    }
+
+    #[test]
+    fn deletion_removes_sole_owned_households_leaves_others_and_deletes_own_lists() {
+        let fake = account_with_data();
+        assert_eq!(
+            delete(&fake, &fake, "user"),
+            Ok(AccountDeletion {
+                deleted_households: 2,
+                left_households: 1,
+                deleted_lists: 1,
+            })
+        );
+        assert_eq!(
+            fake.deleted(),
+            [
+                "household:own-1",
+                "household:own-2",
+                "left:other",
+                "list:mine"
+            ]
+        );
+        assert_eq!(fake.calls(), ["delete_profile", "delete_identity"]);
+    }
+
+    #[test]
+    fn an_owned_household_with_other_members_blocks_the_deletion_before_any_step() {
+        let mut fake = account_with_data();
+        fake.details = vec![
+            details("own-1", "user", &["user"]),
+            details("own-2", "user", &["someone", "user"]),
+        ];
+        assert_eq!(
+            delete(&fake, &fake, "user"),
+            Err(AccountDataError::OwnerMustTransferOwnership)
+        );
+        assert!(fake.deleted().is_empty(), "{:?}", fake.deleted());
+        assert!(fake.calls().is_empty(), "{:?}", fake.calls());
+    }
+
+    #[test]
+    fn an_owner_role_without_matching_household_owner_is_a_conflict() {
+        let mut fake = account_with_data();
+        fake.details = vec![
+            details("own-1", "user", &["user"]),
+            details("own-2", "someone", &["user"]),
+        ];
+        assert_eq!(
+            delete(&fake, &fake, "user"),
+            Err(AccountDataError::Conflict)
+        );
+        assert!(fake.deleted().is_empty(), "{:?}", fake.deleted());
     }
 
     #[test]

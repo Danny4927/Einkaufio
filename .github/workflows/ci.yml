@@ -33,6 +33,28 @@ jobs:
       - name: Dependency policy (licenses, advisories, bans, sources)
         run: make deny
 
+  mutants:
+    name: backend / mutants
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install cargo-mutants
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@27.1.0
+      - name: Mutation testing of domain and application (fails on any missed mutant)
+        run: make mutants
+      - name: Upload mutation testing report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutants-report
+          path: backend/target/mutants.out/
+          if-no-files-found: ignore
+          retention-days: 14
+
   backend-dynamodb:
     name: backend / dynamodb-local-contracts
     runs-on: ubuntu-latest
